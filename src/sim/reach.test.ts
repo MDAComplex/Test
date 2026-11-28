@@ -94,6 +94,8 @@ describe('Erreichbarkeit der Karte', () => {
       const a = rd.pts[i], b = rd.pts[i + 1], n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 20);
       for (let k = 0; k <= n; k++) {
         const x = a.x + (b.x - a.x) * k / n, y = a.y + (b.y - a.y) * k / n;
+        // Hauswege beginnen an der Tür: das erste Stück liegt direkt vor der eigenen Tür
+        if (rd.door && i === 0 && Math.hypot(x - rd.pts[0].x, y - rd.pts[0].y) < 70) continue;
         for (const h of g.map.houses) if (gap(h, x, y) < rd.w / 2 - 6) { bad.push(`Weg bei ${Math.round(x)},${Math.round(y)}`); break; }
       }
     }
@@ -120,5 +122,14 @@ describe('Erreichbarkeit der Karte', () => {
       if (gap > 2 && gap < 44) tight++;
     }
     expect(tight).toBe(0);
+  });
+  it('alle Wahrzeichen stehen auf der Karte', () => {
+    const st = g.map.houses.map((h) => h.style);
+    for (const k of ['hall', 'temple', 'pagoda']) expect(st).toContain(k);
+    expect(g.map.ponds.some((p) => p.koi)).toBe(true);
+    expect(g.map.ponds.some((p) => p.ice)).toBe(true);
+    const props = new Set(g.map.props.map((p) => p.k));
+    for (const k of ['lighthouse', 'signaltower', 'watertower', 'rangertower', 'windpump', 'windmill', 'waterfall', 'crane', 'clocktower', 'fountain', 'cafedeck', 'portal', 'campfire', 'beachbar', 'zen']) expect(props.has(k), k).toBe(true);
+    expect(g.map.houses.filter((h) => h.cafe).length).toBe(1);
   });
 });

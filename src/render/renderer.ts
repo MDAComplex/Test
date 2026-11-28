@@ -229,6 +229,7 @@ export class Renderer {
       return g;
     })(),
     blob: new THREE.IcosahedronGeometry(1, 1),
+    sphere: new THREE.SphereGeometry(1, 12, 8),
     puff: new THREE.IcosahedronGeometry(1, 0),
     trunk: new THREE.CylinderGeometry(0.28, 0.4, 1, 8),
     torso: new THREE.CapsuleGeometry(0.38, 0.34, 6, 14),
@@ -623,7 +624,7 @@ export class Renderer {
       const rv = map.river;
       c.lineCap = 'round';
       c.lineJoin = 'round';
-      c.strokeStyle = C.sand;
+      c.strokeStyle = 'rgba(0,0,0,0)';
       c.lineWidth = (rv.width + 70) * k;
       c.beginPath();
       rv.pts.forEach((pt, i) => (i ? c.lineTo(pt.x * k, pt.y * k) : c.moveTo(pt.x * k, pt.y * k)));
@@ -1041,6 +1042,9 @@ export class Renderer {
       this.perRound.push(wallMat, roofMat, trimMat, chimMat, snowMat, glassMat, upperWall);
       const roof = new THREE.Group();
       const mats: THREE.Material[] = [trimMat, roofMat, chimMat];
+      // eigene Materialien pro Haus für alle Dachteile: so blendet das ganze Dach gleichmäßig aus
+      const rmc = new Map<number, THREE.MeshToonMaterial>();
+      const rm = (c: number) => { let m = rmc.get(c); if (!m) { m = new THREE.MeshToonMaterial({ color: c, gradientMap: this.gradient }); rmc.set(c, m); mats.push(m); this.perRound.push(m); } return m; };
       add(this.g.box, trimMat, 0, WALL_H + 0.12, 0, s + 0.6, 0.24, s + 0.6, roof);
       const jpLike = st === 'jp' || st === 'temple' || st === 'pagoda';
       if (jpLike) { roofMat.map = this.tileTex; roofMat.needsUpdate = true; roofMat.side = THREE.DoubleSide; }
@@ -1050,13 +1054,29 @@ export class Renderer {
         add(this.curvedHip(s + 3, s + 3, rh, s * 0.09, 0.3), roofMat, 0, WALL_H + 0.2, 0, 1, 1, 1, roof);
         const gw = s * 0.34, gy = WALL_H + 0.2 + rh * 0.55;
         for (const sx of [-1, 1]) add(this.gableTri, trimMat, sx * (s * 0.15 + 0.6), gy, 0, gw, rh * 0.32, 1, roof).rotation.y = Math.PI / 2;
-        add(this.g.box, this.boxMat(0x2b2f36), 0, WALL_H + 0.2 + rh + 0.05, 0, s * 0.32, 0.35, 0.55, roof);
-        for (const sx of [-1, 1]) add(this.g.box, this.boxMat(0x2b2f36), sx * s * 0.16, WALL_H + 0.2 + rh + 0.35, 0, 0.4, 0.8, 0.7, roof);
+        add(this.g.box, rm(0x2b2f36), 0, WALL_H + 0.2 + rh + 0.05, 0, s * 0.32, 0.35, 0.55, roof);
+        for (const sx of [-1, 1]) add(this.g.box, rm(0x2b2f36), sx * s * 0.16, WALL_H + 0.2 + rh + 0.35, 0, 0.4, 0.8, 0.7, roof);
       } else if (st === 'temple') {
         // großer Tempel: zwei Dachebenen, rotes Gebälk, goldener First mit Endfiguren, goldene Spitzen an den Ecken
-        const red = this.boxMat(0xc8382a), gold = this.boxMat(0xffc93c), dark = this.boxMat(0x2b2f36);
+        const red = rm(0xc8382a), gold = rm(0xffc93c), dark = rm(0x2b2f36);
         add(this.g.box, red, 0, WALL_H + 0.05, 0, s + 0.5, 0.4, s + 0.5, roof);
-        const L1 = s + 5, lift1 = 1.3;
+        const L1 = s + 3, lift1 = 1.0;
+        // Eingänge: kleines Vordach mit roten Pfosten und Laternen vor jeder Tür (gehört zum Dach, blendet mit aus)
+        const lantM = new THREE.MeshBasicMaterial({ color: 0xff6a4a, transparent: true });
+        this.perRound.push(lantM);
+        mats.push(lantM);
+        for (const d of h.doors) {
+          const ang = Math.atan2(d.ny, d.nx), porch = new THREE.Group();
+          porch.position.set(d.nx * (s / 2), 0, d.ny * (s / 2)); porch.rotation.y = -ang; roof.add(porch);
+          add(this.curvedHip(4.4, 6.4, 1.3, 0.6, 0.2), roofMat, 2.2, WALL_H + 0.7, 0, 1, 1, 1, porch);
+          add(this.g.box, red, 2.0, WALL_H + 0.62, 0, 4.2, 0.25, 5.0, porch);
+          for (const sz of [-2.3, 2.3]) {
+            add(this.g.box, red, 3.9, (WALL_H + 0.6) / 2, sz, 0.32, WALL_H + 0.6, 0.32, porch);
+            add(this.g.box, rm(0x2b2f36), 3.9, WALL_H + 0.25, sz, 0.05, 0.4, 0.05, porch);
+            add(this.g.sphere, lantM, 3.9, WALL_H - 0.25, sz, 0.3, 0.42, 0.3, porch);
+          }
+          add(this.g.box, gold, 4.0, WALL_H + 0.95, 0, 0.12, 0.5, 1.2, porch);
+        }
         add(this.curvedHip(L1, L1, 2.2, lift1, 0.55), roofMat, 0, WALL_H + 0.24, 0, 1, 1, 1, roof);
         for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(this.g.blob, gold, sx * L1 / 2, WALL_H + 0.24 + lift1 * 1.75 + 0.1, sz * L1 / 2, 0.22, 0.22, 0.22, roof);
         const w2 = s * 0.66, b2 = WALL_H + 1.5;
@@ -1074,7 +1094,7 @@ export class Renderer {
         mats.push(upperWall);
       } else if (st === 'pagoda') {
         // Pagode: Erdgeschoss begehbar, darüber drei Stockwerke mit geschwungenen Dächern, Geländer, goldene Spitze, Glöckchen
-        const red = this.boxMat(0xc23b2b), white = this.boxMat(0xf6ead2), gold = this.boxMat(0xffc93c);
+        const red = rm(0xc23b2b), white = rm(0xf6ead2), gold = rm(0xffc93c);
         let y = WALL_H + 0.2, w = s;
         add(this.curvedHip(w + 3.4, w + 3.4, 1.7, 0.9, 0.45), roofMat, 0, y, 0, 1, 1, 1, roof);
         for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(this.cone4, gold, sx * (w + 3.4) / 2, y + 0.9 * 1.75 - 0.25, sz * (w + 3.4) / 2, 0.16, 0.4, 0.16, roof);
@@ -1148,6 +1168,16 @@ export class Renderer {
         if (st === 'barn') for (const sx of [-1, 1]) add(this.g.box, trimMat, 0, WALL_H + 2.3, sx * (s / 2 + 0.42), s * 0.5, 0.18, 0.06, roof);
       }
       if (st === 'hall') {
+        // Säulenportal: Gebälk und Dreiecksgiebel über den Säulen vor dem Eingang zum Platz (Süden)
+        {
+          const zc = 4.25, z0 = s / 2;
+          add(this.g.box, rm(0xf3ede0), 0, 4.35, z0 + zc / 2 + 0.2, 22.4, 0.6, 5.2, roof);
+          add(this.g.box, rm(0xd8cfbb), 0, 4.72, z0 + zc / 2 + 0.2, 22.8, 0.2, 5.5, roof);
+          add(this.g.gable, rm(0xf3ede0), 0, 4.82, z0 + zc / 2 + 0.2, 22.4, 2.6, 5.2, roof);
+          add(this.g.gable, roofMat, 0, 4.95, z0 + zc / 2 + 0.1, 23.2, 2.75, 5.6, roof);
+          const med = add(this.g.circle, rm(0xffc93c), 0, 5.8, z0 + zc + 0.36, 0.7, 0.7, 1, roof);
+          med.castShadow = false;
+        }
         // Uhrturm auf dem Rathaus
         const tw = 4.2, base = WALL_H + 0.2, top = base + 9;
         const clockG = new THREE.MeshToonMaterial({ color: 0xc9a24a, gradientMap: this.gradient }), clockW = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: this.gradient }), clockB = new THREE.MeshToonMaterial({ color: 0x22232b, gradientMap: this.gradient });
@@ -1179,10 +1209,28 @@ export class Renderer {
           this.houseExtras.push({ x: h.x * S + sd * (s / 2 + 0.02), z: h.y * S + t, sx: 0.1, sz: 0.24, mat: bm, y: WALL_H / 2, sy: WALL_H });
         }
       }
-      // Vordach über jeder Tür (dezent)
+      // Vordach über jeder Tür, Markise bei Läden, Schild beim Café: hängen am Dach und blenden beim Betreten mit aus
+      const shopDoor = h.awning !== undefined ? [...h.doors].sort((u, v) => Math.hypot(u.x - game.map.town.x, u.y - game.map.town.y) - Math.hypot(v.x - game.map.town.x, v.y - game.map.town.y))[0] : null;
       for (const d of h.doors) {
-        const along = Math.abs(d.nx) < 0.5;
-        this.houseExtras.push({ x: d.x * S + d.nx * 0.45, z: d.y * S + d.ny * 0.45, sx: along ? 2.2 : 0.9, sz: along ? 0.9 : 2.2, mat: trimMat });
+        const lx = (d.x - h.x) * S, lz = (d.y - h.y) * S, ang = Math.atan2(d.ny, d.nx);
+        const g = new THREE.Group(); g.position.set(lx, 0, lz); g.rotation.y = -ang; roof.add(g);
+        if (d === shopDoor) {
+          const n = h.cafe ? 10 : 6, wd = n * 0.52, dep = h.cafe ? 1.45 : 1.05, cc = rm(h.awning!), wh = rm(0xffffff);
+          for (let k = 0; k < n; k++) add(this.g.box, k % 2 ? wh : cc, dep / 2, 1.95, -wd / 2 + k * 0.52 + 0.26, dep, 0.07, 0.52, g).rotation.z = -0.32;
+          add(this.g.box, cc, dep, 1.72, 0, 0.06, 0.22, wd + 0.05, g);
+          if (h.cafe) {
+            const cv = document.createElement('canvas'); cv.width = 256; cv.height = 96;
+            const c2 = cv.getContext('2d')!;
+            c2.fillStyle = '#2f7a55'; c2.fillRect(0, 0, 256, 96); c2.strokeStyle = '#f6eedc'; c2.lineWidth = 6; c2.strokeRect(6, 6, 244, 84);
+            c2.fillStyle = '#f6eedc'; c2.font = '900 54px Nunito, system-ui, sans-serif'; c2.textAlign = 'center'; c2.textBaseline = 'middle'; c2.fillText('CAFÉ', 150, 52);
+            c2.beginPath(); c2.arc(48, 56, 16, 0, Math.PI); c2.fill(); c2.fillRect(32, 40, 32, 16); c2.lineWidth = 4; c2.beginPath(); c2.arc(68, 50, 7, -1.2, 1.2); c2.stroke();
+            const tex = new THREE.CanvasTexture(cv);
+            const sm = new THREE.MeshBasicMaterial({ map: tex, transparent: true });
+            this.perRound.push(tex, sm); mats.push(sm);
+            const board = add(this.g.plane, sm, 0.08, 2.75, 0, 3.2, 1.2, 1, g); board.rotation.y = Math.PI / 2; board.castShadow = false;
+            add(this.g.box, rm(0x5e3d20), 0.02, 2.75, 0, 0.08, 1.35, 3.4, g);
+          }
+        } else add(this.g.box, trimMat, 0.45, WALL_H - 0.12, 0, 0.9, 0.12, 2.2, g);
       }
     });
 
@@ -1491,7 +1539,7 @@ export class Renderer {
           add(this.g.box, rail, 0, 1.0, side + Math.sign(side) * 0.3, L + 0.4, 0.08, 0.1, grp);
           for (let k = 0; k <= 8; k++) add(this.g.box, rail, -L / 2 - 0.2 + k * (L + 0.4) / 8, 0.85, side + Math.sign(side) * 0.3, 0.08, 0.35, 0.08, grp);
         }
-        for (let x = -L / 2 + 1; x < L / 2 - 1; x += 2.2) add(this.g.box, this.m.white, x + 0.55, 0.065, 0, 1.1, 0.01, 0.35, grp);
+        for (let x = -L / 2 + 1; x < L / 2 - 1; x += 5.5) add(this.g.box, this.boxMat(0xe6e2c4), x + 1.4, 0.065, 0, 2.75, 0.01, 0.35, grp);
         for (const ex of [-L / 2 + 1.5, L / 2 - 1.5]) for (const side of [1, -1]) add(this.g.box, conc, ex, -1.2, side * (Wd / 2 - 0.5), 1.0, 2.4, 1.0, grp);
       } else if (st === 'stone') {
         // Steinbrücke mit Brüstung und Bogen
@@ -1649,6 +1697,8 @@ export class Renderer {
     this.aimMat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
+      // immer sichtbar über Straßen und Bodenflächen (endet sowieso an echten Hindernissen)
+      depthTest: false,
       uniforms: { uCol: { value: new THREE.Color(0xffffff) }, uLen: { value: 20 } },
       vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
       fragmentShader: `uniform vec3 uCol; uniform float uLen; varying vec2 vUv;

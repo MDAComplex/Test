@@ -15,10 +15,11 @@ function groundGame(seed = 1234) {
   const p = g.player;
   // Startpunkt mit freiem Weg nach rechts (nicht am Fluss oder an Wänden)
   let spot = g.findFreeNear(2000, 2000);
-  for (let y = 300; y < 3700; y += 97) {
+  // Startpunkt mit freiem Weg nach rechts (große Insel: mitten im Land suchen)
+  outer: for (let x0 = 2600; x0 < 6500; x0 += 311) for (let y = 2500; y < 7000; y += 97) {
     let ok = true;
-    for (let dx = 0; dx <= 400; dx += 40) if (!g.isFree(800 + dx, y, 40)) { ok = false; break; }
-    if (ok) { spot = { x: 800, y }; break; }
+    for (let dx = 0; dx <= 500; dx += 30) if (!g.isFree(x0 + dx, y, 45)) { ok = false; break; }
+    if (ok) { spot = { x: x0, y }; break outer; }
   }
   p.x = spot.x;
   p.y = spot.y;

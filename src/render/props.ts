@@ -507,11 +507,7 @@ export function buildProps(map: MapData, ctx: PropCtx) {
         b.at(p.x, p.y);
         const zc = 4.25;
         for (const dx of [-10, -4.75, 4.75, 10]) { b.box(0xe9e2d2, 0.9, 0.25, 0.9, dx, 0.13, zc); b.cyl(0xffffff, 0.42, 3.6, dx, 2.05, zc, 14); b.box(0xe9e2d2, 0.95, 0.25, 0.95, dx, 3.95, zc); }
-        b.box(0xf3ede0, 22.4, 0.6, 5.2, 0, 4.35, zc / 2 + 0.2);
-        b.box(0xd8cfbb, 22.8, 0.2, 5.5, 0, 4.72, zc / 2 + 0.2);
-        b.geo(prism(), 0xf3ede0, 0, 4.82, zc / 2 + 0.2, 5.2, 2.6, 22.4, 0, Math.PI / 2, 0);
-        b.geo(prism(), 0x3d5280, 0, 4.95, zc / 2 + 0.1, 5.6, 2.75, 23.2, 0, Math.PI / 2, 0);
-        b.geo(new THREE.CircleGeometry(0.7, 20), 0xffc93c, 0, 5.8, zc + 0.33);
+        // Gebälk und Giebel gehören zum Rathausdach (blenden beim Betreten mit aus)
         break;
       }
       case 'flag': {
@@ -536,6 +532,13 @@ export function buildProps(map: MapData, ctx: PropCtx) {
         const hs = s * S / 2, out = hs + 5.2;
         for (const sd of [-1, 1]) { b.box(K.stoneD, out * 2, 0.22, out - hs, 0, 0.11, sd * (hs + out) / 2); b.box(K.stoneD, out - hs, 0.22, hs * 2, sd * (hs + out) / 2, 0.11, 0); }
         for (const sd of [-1, 1]) { b.box(K.stone, out * 2 + 0.6, 0.12, 0.6, 0, 0.06, sd * (out + 0.3)); b.box(K.stone, 0.6, 0.12, out * 2 + 0.6, sd * (out + 0.3), 0.06, 0); }
+        break;
+      }
+      case 'templepath': {
+        // heller Steinweg zur Tempeltür (flach, ragt unter dem Dach hervor)
+        b.at(p.x, p.y, a);
+        for (let i = 0; i < 7; i++) b.box(i % 2 ? 0xd8d2c4 : 0xcfc8b8, 1.3, 0.05, 3.6, -9 + i * 1.45 + 0.7, 0.035, 0);
+        for (const sz of [-2.1, 2.1]) b.box(0x9a948a, 10.2, 0.08, 0.25, -4.4, 0.04, sz);
         break;
       }
       case 'hanglantern': {

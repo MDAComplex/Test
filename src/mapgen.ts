@@ -16,12 +16,12 @@ export type LootKind = 'ammo' | 'ammo6' | 'armor' | 'armor25' | 'medkit' | 'bigm
 export interface LootSpawn { x: number; y: number; kind: LootKind }
 export interface Door { x: number; y: number; nx: number; ny: number }
 export type HouseStyle = 'normal' | 'snow' | 'west' | 'jp' | 'log' | 'barn' | 'factory' | 'shop' | 'hall' | 'beach' | 'temple' | 'pagoda';
-export interface House { x: number; y: number; s: number; doors: Door[]; style?: HouseStyle; garden?: boolean }
+export interface House { x: number; y: number; s: number; doors: Door[]; style?: HouseStyle; garden?: boolean; /** Markise über der Tür (Farbe), Café */ awning?: number; cafe?: boolean }
 export interface Area { x: number; y: number; r: number }
 export interface Field { x: number; y: number; w: number; h: number }
 /** Deko-Objekt: k = Art, a = Drehung, s = Größe, c = Farbe */
 export interface Prop { k: string; x: number; y: number; a?: number; s?: number; c?: number; h?: number }
-export interface Road { pts: { x: number; y: number }[]; w: number; dirt?: boolean }
+export interface Road { pts: { x: number; y: number }[]; w: number; dirt?: boolean; /** beginnt an einer Haustür (gerade Kante) */ door?: boolean }
 export interface Bridge { x: number; y: number; angle: number; style?: 'wood' | 'stone' | 'rope' | 'road' }
 export interface MapData {
   seed: number;
@@ -314,6 +314,21 @@ function buildLayout() {
   // ---------- Fluss: vom Wasserfall an der Westklippe um die Stadt herum zum Meer im Süden ----------
   const RIVER_W = 210;
   const pts = [[300, 1062], [420, 1060], [560, 990], [680, 1020], [720, 1190], [800, 1390], [960, 1520], [1090, 1560], [1110, 1700], [990, 1850], [910, 2010], [880, 2320]].map(([x, y]) => P(x, y));
+  // Fluss als weiche Kurve (Catmull-Rom): Wasser, Ufer und Kollision folgen alle derselben Linie
+  {
+    const ctrl = pts.slice(), out: P2[] = [];
+    for (let i = 0; i < ctrl.length - 1; i++) {
+      const p0 = ctrl[Math.max(0, i - 1)], p1 = ctrl[i], p2 = ctrl[i + 1], p3 = ctrl[Math.min(ctrl.length - 1, i + 2)];
+      const n = Math.max(2, Math.ceil(Math.hypot(p2.x - p1.x, p2.y - p1.y) / 60));
+      for (let k = 0; k < n; k++) {
+        const t = k / n, t2 = t * t, t3 = t2 * t;
+        const f = (a: number, b: number, c: number, d: number) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+        out.push({ x: f(p0.x, p1.x, p2.x, p3.x), y: f(p0.y, p1.y, p2.y, p3.y) });
+      }
+    }
+    out.push(ctrl[ctrl.length - 1]);
+    pts.length = 0; pts.push(...out);
+  }
   const samples: { x: number; y: number; a: number }[] = [];
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i], b = pts[i + 1];
@@ -387,7 +402,6 @@ function buildLayout() {
     const nx = -Math.sin(sp.a), ny = Math.cos(sp.a), side = r() < 0.5 ? -1 : 1, v = r();
     if (v < 0.35) prop('reed', sp.x + nx * side * (RIVER_W / 2 - 10), sp.y + ny * side * (RIVER_W / 2 - 10), { a: r() * 6, s: 0.8 + r() * 0.5 });
     else if (v < 0.65) prop('lily', sp.x + nx * side * (RIVER_W / 2 - 40), sp.y + ny * side * (RIVER_W / 2 - 40), { a: r() * 6, s: 0.8 + r() * 0.4 });
-    else if (v < 0.75) prop('stone', sp.x + nx * side * (RIVER_W / 2 + 25), sp.y + ny * side * (RIVER_W / 2 + 25), { a: r() * 6, s: 0.7 + r() * 0.6 });
   }
   // Straßen frei halten
   for (const q of roadSamples) blocks.push({ x: q.x, y: q.y, r: q.w / 2 + 20 });
@@ -558,14 +572,13 @@ function buildLayout() {
         if (!cafeDone) {
           // Café: breite Markise, Schild, Terrasse mit Holzboden, Tischgruppen mit Stühlen und Schirmen, Pflanzkübel
           cafeDone = true;
-          prop('awning', d.x, d.y, { a: ang, c: 0x2f7a55, s: 1.6 });
-          prop('cafesign', d.x, d.y, { a: ang });
+          hs.awning = 0x2f7a55; hs.cafe = true;
           prop('cafedeck', d.x + d.nx * 170, d.y + d.ny * 170, { a: ang });
           const px = -d.ny, py = d.nx;
           for (const [f, l] of [[110, -120], [110, 0], [110, 120], [230, -65], [230, 65]]) prop('cafetable', d.x + d.nx * f + px * l, d.y + d.ny * f + py * l, { a: ang, c: [0xffffff, 0x2f7a55][(f + l) % 2 === 0 ? 0 : 1] });
           for (const l of [-185, 185]) for (const f of [80, 170, 260]) prop('planter', d.x + d.nx * f + px * l, d.y + d.ny * f + py * l, { a: ang });
           prop('chalkboard', d.x + d.nx * 50 + px * 70, d.y + d.ny * 50 + py * 70, { a: ang });
-        } else prop('awning', d.x, d.y, { a: ang, c: [0xe2574c, 0x3d8cf0, 0x43c463, 0xf2b233][Math.floor(r() * 4)] });
+        } else hs.awning = [0xe2574c, 0x3d8cf0, 0x43c463, 0xf2b233][Math.floor(r() * 4)];
       }
     }
     let made = 0;
@@ -731,7 +744,7 @@ function buildLayout() {
         }
       }
       prop('templebase', tq.x, tq.y, { s: 420 });
-      for (const dd of th.doors) prop('hanglantern', dd.x + dd.nx * 40, dd.y + dd.ny * 40, { a: Math.atan2(dd.ny, dd.nx) });
+      for (const dd of th.doors) prop('templepath', dd.x + dd.nx * 200, dd.y + dd.ny * 200, { a: Math.atan2(dd.ny, dd.nx) });
     }
   }
   {
@@ -749,6 +762,12 @@ function buildLayout() {
       }
     }
   }
+  {
+    const bt = poi('Blossom Temple');
+    // Pagode: begehbar (wie ein Haus mit vier Eingängen), oben mehrere Stockwerke
+    { const q = near(bt, 1100, 200, 60, 400); if (q) { blocks.push({ x: q.x, y: q.y, r: 200 }); addHouse(q, 260, false, 'pagoda', false, true); } }
+  }
+  landmark(poi('Blossom Temple'), 'zen', 260, 180, 1100, { a: 0 });
   village(poi('Blossom Temple'), 4, 260, 320, 520, 0.3);
   village(poi('Port Haven'), 4, 340, 400, 520);
   village(poi('Palm Beach'), 3, 220, 260, 400);
@@ -800,8 +819,6 @@ function buildLayout() {
   // Kirschblüten: Pagode, Torii-Tore entlang der Straße, Bambus, Zen-Garten, Laternen
   {
     const bt = poi('Blossom Temple');
-    // Pagode: begehbar (wie ein Haus mit vier Eingängen), oben mehrere Stockwerke
-    { const q = near(bt, 600, 200, 60, 120); if (q) { blocks.push({ x: q.x, y: q.y, r: 200 }); addHouse(q, 260, false, 'pagoda', false, true); } }
     const rd = roads[3];
     for (let i = 1; i <= 4; i++) {
       const t = 0.55 + i * 0.1, a = rd.pts[rd.pts.length - 2], b = rd.pts[rd.pts.length - 1];
@@ -825,7 +842,6 @@ function buildLayout() {
         obstacles.push({ kind: 'box', x, y, w: 26, h: 26, r: 0, hide: true });
       }
     }
-    landmark(bt, 'zen', 260, 180, 600, { a: 0 });
     for (let i = 0; i < 6; i++) { const q = near(gr, gr.r * 0.8, 30); if (q) prop('stonelantern', q.x, q.y, { a: r() * 6 }); }
   }
   // Strände: Palmen kommen aus den Bäumen, dazu Schirme, Liegen und eine Strandbar
@@ -996,7 +1012,7 @@ function buildLayout() {
   for (const h of houses) {
     if (h.style === 'hall' || h.style === 'shop' || regionAt(h.x, h.y) === 'city') continue;
     // für jede Tür die nächste Straße suchen; nur Wege, die von der Tür weg führen und kein Haus schneiden
-    let bestPath: { a: P2; b: P2; len: number } | null = null;
+    let bestPath: { a: P2; b: P2; len: number; d0: Door } | null = null;
     for (const d0 of h.doors) {
       const a = { x: d0.x + d0.nx * 40, y: d0.y + d0.ny * 40 };
       let best: (typeof roadSamples)[0] | null = null, bd = Infinity;
@@ -1012,9 +1028,14 @@ function buildLayout() {
         const x = a.x + (b.x - a.x) * k / n, y = a.y + (b.y - a.y) * k / n;
         for (const o of houses) if (rectGap(o, x, y) < 40) { bad = true; break; }
       }
-      if (!bad && (!bestPath || bd < bestPath.len)) bestPath = { a, b, len: bd };
+      if (!bad && (!bestPath || bd < bestPath.len)) bestPath = { a, b, len: bd, d0 };
     }
-    if (bestPath) roads.push({ pts: [bestPath.a, bestPath.b], w: 56, dirt: true });
+    if (bestPath) {
+      // Weg beginnt genau an der Türschwelle, läuft erst gerade von der Tür weg und biegt dann zur Straße
+      const d0 = bestPath.d0, out = { x: d0.x + d0.nx * 90, y: d0.y + d0.ny * 90 };
+      const pts = Math.hypot(bestPath.b.x - out.x, bestPath.b.y - out.y) > 60 ? [{ x: d0.x, y: d0.y }, out, bestPath.b] : [{ x: d0.x, y: d0.y }, bestPath.b];
+      roads.push({ pts, w: 64, dirt: true, door: true });
+    }
   }
 
   return { obstacles, lootSpots: loot, houses, forests, ponds, fields, town, river, grass, pois, roads, ring, regions, props, plazas };

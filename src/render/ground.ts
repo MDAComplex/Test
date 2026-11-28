@@ -21,7 +21,7 @@ function smooth(pts: P2[], step = 40): P2[] {
 }
 
 /** Band entlang eines Linienzugs (Breite w), runde Enden für saubere Kreuzungen */
-function ribbon(line: P2[], w: number, y: number, caps = true): THREE.BufferGeometry {
+function ribbon(line: P2[], w: number, y: number, caps = true, capEnd = caps): THREE.BufferGeometry {
   const pos: number[] = [], idx: number[] = [];
   const h = w / 2;
   for (let i = 0; i < line.length; i++) {
@@ -35,7 +35,8 @@ function ribbon(line: P2[], w: number, y: number, caps = true): THREE.BufferGeom
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setIndex(idx);
   const parts = [g.toNonIndexed()];
-  if (caps) for (const p of [line[0], line[line.length - 1]]) parts.push(disc(p.x, p.y, h, y, 20));
+  if (caps) parts.push(disc(line[0].x, line[0].y, h, y, 20));
+  if (capEnd) parts.push(disc(line[line.length - 1].x, line[line.length - 1].y, h, y, 20));
   return mergeGeometries(parts.map(stripUv))!;
 }
 function stripUv(g: THREE.BufferGeometry) {
@@ -84,21 +85,33 @@ function dashes(line: P2[], y: number, dash = 55, gap = 55, w = 7, skip = 110): 
 
 export interface GroundBuild { meshes: THREE.Mesh[]; dispose: THREE.BufferGeometry[] }
 
-/** Linie an den Stellen über dem Fluss auftrennen (dort liegt die Brücke) */
-function splitRiver(line: P2[], map: MapData): P2[][] {
-  const rv = map.river, lim = rv.width / 2 + 10;
-  const wet = (q: P2) => {
-    for (let i = 0; i < rv.pts.length - 1; i++) {
-      const a = rv.pts[i], b = rv.pts[i + 1], vx = b.x - a.x, vy = b.y - a.y, l2 = vx * vx + vy * vy || 1;
-      const t = Math.max(0, Math.min(1, ((q.x - a.x) * vx + (q.y - a.y) * vy) / l2));
-      if (Math.hypot(q.x - a.x - vx * t, q.y - a.y - vy * t) < lim) return true;
-    }
-    return false;
+/** Linie an den Stellen über dem Fluss auftrennen: dort liegt das Brückendeck (gerade Kante, keine Rundung) */
+type Run = { pts: P2[]; capA: boolean; capB: boolean };
+function splitRiver(line: P2[], map: MapData): Run[] {
+  const rv = map.river, half = (rv.width + 150) / 2;
+  // im Brückenrechteck? (Länge entlang der Brückenachse, Breite quer dazu)
+  const wet = (q: P2) => rv.bridges.some((b) => {
+    const ax = -Math.sin(b.angle), ay = Math.cos(b.angle), dx = q.x - b.x, dy = q.y - b.y;
+    return Math.abs(dx * ax + dy * ay) < half - 1 && Math.abs(dx * ay - dy * ax) < 160;
+  });
+  const edge = (dry: P2, wt: P2) => {
+    let a = dry, c = wt;
+    for (let k = 0; k < 14; k++) { const m = { x: (a.x + c.x) / 2, y: (a.y + c.y) / 2 }; if (wet(m)) c = m; else a = m; }
+    return a;
   };
-  const runs: P2[][] = [];
-  let cur: P2[] = [];
-  for (const q of line) { if (wet(q)) { if (cur.length > 1) runs.push(cur); cur = []; } else cur.push(q); }
-  if (cur.length > 1) runs.push(cur);
+  const runs: Run[] = [];
+  let cur: P2[] = [], capA = true;
+  for (let i = 0; i < line.length; i++) {
+    const q = line[i];
+    if (wet(q)) {
+      if (cur.length) { cur.push(edge(cur[cur.length - 1], q)); if (cur.length > 1) runs.push({ pts: cur, capA, capB: false }); }
+      cur = []; capA = false;
+    } else {
+      if (!cur.length && !capA && i > 0) cur.push(edge(q, line[i - 1]));
+      cur.push(q);
+    }
+  }
+  if (cur.length > 1) runs.push({ pts: cur, capA, capB: true });
   return runs;
 }
 
@@ -119,12 +132,16 @@ export function buildGround(map: MapData, mat: (c: number, lift: number) => THRE
     put('field', 0xe6c86e, 2, rect(f.x, f.y, f.w, f.h, Y.field, 22));
     for (let yy = -f.h / 2 + 34; yy < f.h / 2 - 20; yy += 38) put('fieldRow', 0xcfae52, 3, rect(f.x, f.y + yy, f.w - 40, 9, Y.field + 0.002, 4));
   }
+  // Flussufer: gleichmäßiger Sandstreifen entlang des Wassers (gleiche Kurve wie das Wasser)
+  put('bank', 0xecd59a, 0, ribbon(smooth(map.river.pts, 30), map.river.width + 16 + 64, 0.006));
   // Erdwege (Rand etwas dunkler)
   for (const rd of map.roads) {
     if (!rd.dirt) continue;
-    for (const line of splitRiver(smooth(rd.pts, 30), map)) {
-      put('dirtEdge', 0xbf9a5e, 4, ribbon(line, rd.w + 14, Y.dirtEdge));
-      put('dirt', 0xd9b67c, 5, ribbon(line, rd.w, Y.dirt));
+    for (const run of splitRiver(smooth(rd.pts, 30), map)) {
+      // an der Haustür gerade Kante statt Rundung
+      const ca = run.capA && !(rd.door && Math.hypot(run.pts[0].x - rd.pts[0].x, run.pts[0].y - rd.pts[0].y) < 1);
+      put('dirtEdge', 0xbf9a5e, 4, ribbon(run.pts, rd.w + 14, Y.dirtEdge, ca, run.capB));
+      put('dirt', 0xd9b67c, 5, ribbon(run.pts, rd.w, Y.dirt, ca, run.capB));
     }
   }
   // Plätze: Stadtplatz mit Pflasterringen, Industrie und Hafen mit Beton
@@ -148,10 +165,10 @@ export function buildGround(map: MapData, mat: (c: number, lift: number) => THRE
   }
   for (const rd of map.roads) {
     if (rd.dirt) continue;
-    for (const line of splitRiver(smooth(rd.pts, 30), map)) {
-      put('curb', 0x9ba3ae, 7, ribbon(line, rd.w + 24, Y.curb));
-      put('road', 0x7f8794, 9, ribbon(line, rd.w, Y.road));
-      put('line', 0xffffff, 10, dashes(line, Y.line, 55, 55, 7, 60));
+    for (const run of splitRiver(smooth(rd.pts, 30), map)) {
+      put('curb', 0x9ba3ae, 7, ribbon(run.pts, rd.w + 24, Y.curb, run.capA, run.capB));
+      put('road', 0x7f8794, 9, ribbon(run.pts, rd.w, Y.road, run.capA, run.capB));
+      put('line', 0xffffff, 10, dashes(run.pts, Y.line, 55, 55, 7, 60));
     }
   }
 
