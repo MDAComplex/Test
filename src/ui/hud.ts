@@ -1248,8 +1248,6 @@ export class Hud {
         g.fillStyle = low; g.fillRect(x, y + s / 2, s, s / 2);
         g.strokeStyle = edge; g.lineWidth = 1.5 * q; g.strokeRect(x, y, s, s);
         g.strokeStyle = 'rgba(255,255,255,0.35)'; g.beginPath(); g.moveTo(x + 1 * q, y + s / 2); g.lineTo(x + s - 1 * q, y + s / 2); g.stroke();
-        if (st === 'pagoda' || st === 'temple') { g.fillStyle = '#ffc93c'; g.fillRect(x + s * 0.4, y + s * 0.4, s * 0.2, s * 0.2); }
-        if (st === 'hall') { g.fillStyle = '#f3ede0'; g.fillRect(x + s * 0.4, y + s * 0.4, s * 0.2, s * 0.2); }
       } else {
         g.fillStyle = top;
         g.fillRect(x, y, s, s);

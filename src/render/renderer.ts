@@ -1453,7 +1453,10 @@ export class Renderer {
     // Fluss als durchgehendes Band mit eigenem, fließendem Wasser
     {
       const rv = game.map.river;
-      const curve = new THREE.CatmullRomCurve3(rv.pts.map((p) => new THREE.Vector3(p.x * S, 0, p.y * S)));
+      // Fluss weit ins Meer verlängern: das Wasser blendet dann pro Pixel genau an der Küste aus (auf beiden Seiten gleich)
+      const pe = rv.pts[rv.pts.length - 1], pb = rv.pts[rv.pts.length - 2], dl = Math.hypot(pe.x - pb.x, pe.y - pb.y) || 1;
+      const ext = [...rv.pts, { x: pe.x + (pe.x - pb.x) / dl * 900, y: pe.y + (pe.y - pb.y) / dl * 900 }];
+      const curve = new THREE.CatmullRomCurve3(ext.map((p) => new THREE.Vector3(p.x * S, 0, p.y * S)));
       const n = 320, half = (rv.width / 2 + 8) * S;
       const pos: number[] = [], uv: number[] = [], idx: number[] = [], edge: number[] = [];
       let along = 0;
@@ -1466,10 +1469,11 @@ export class Renderer {
         // Abstand zur Inselkante (negativ = über dem Meer); weit draußen nicht mehr zeichnen
         const cdx = p.x / S - ISLAND.x, cdy = p.z / S - ISLAND.y;
         const ed = (landRadius(Math.atan2(cdy, cdx)) - Math.hypot(cdx, cdy)) * S;
-        if (ed < -9) continue;
+        if (ed < -40) continue;
         const nx = -tg.z, nz = tg.x;
         // hinter der Küste fällt das Wasser sanft auf Meereshöhe ab
-        const y = ed >= 0 ? 0.05 : 0.05 - Math.min(1, -ed / 3) * 0.43;
+        // gleiche Höhe bis ins Meer (das Ausblenden passiert pro Pixel an der Küste)
+        const y = 0.05;
         // kurz vor der Küste weitet sich der Fluss trichterförmig zum Meer
         // je Seite eigener Küstenabstand: die Seite, die zuerst die Küste erreicht, weitet sich zuerst
         const edAt = (x: number, z: number) => { const dx = x / S - ISLAND.x, dy = z / S - ISLAND.y; return (landRadius(Math.atan2(dy, dx)) - Math.hypot(dx, dy)) * S; };
