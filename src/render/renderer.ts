@@ -2731,6 +2731,46 @@ export class Renderer {
     this.renderer.render(this.scene, this.camera);
   }
 
+  /** Karte als echtes Foto der Welt von oben (orthografisch), N x N Pixel */
+  snapshotMap(N = 2048): HTMLCanvasElement {
+    const cam = new THREE.OrthographicCamera(-W / 2, W / 2, W / 2, -W / 2, 1, 600);
+    cam.position.set(W / 2, 400, W / 2); cam.up.set(0, 0, -1); cam.lookAt(W / 2, 0, W / 2);
+    const rt = new THREE.WebGLRenderTarget(N, N, { samples: 4 });
+    const hid: THREE.Object3D[] = [];
+    for (const v of this.fighterViews.values()) if (v.root.visible) { v.root.visible = false; hid.push(v.root); }
+    for (const v of this.lootViews.values()) if (v.root.visible) { v.root.visible = false; hid.push(v.root); }
+    for (const o of [this.zoneWall, this.playerRing, this.aimLine, this.plane]) if (o && o.visible) { o.visible = false; hid.push(o); }
+    // alle Baumkronen sichtbar, Dächer voll, Licht von schräg oben, ohne Nebel
+    this.cullTrees(W / 2 / S, W / 2 / S, 1e9);
+    const fog = this.scene.fog; this.scene.fog = null;
+    // Schatten über die ganze Insel (einmalig, große Schattenkarte), Sonne schräg von links oben
+    const sc = this.sun.shadow.camera, old = { l: sc.left, r: sc.right, t: sc.top, b: sc.bottom, f: sc.far }, oldSize = this.sun.shadow.mapSize.clone();
+    const sp = this.sun.position.clone(), tp = this.sun.target.position.clone();
+    sc.left = sc.bottom = -W * 0.62; sc.right = sc.top = W * 0.62; sc.far = 900; sc.updateProjectionMatrix();
+    this.sun.shadow.mapSize.set(4096, 4096); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null as unknown as THREE.WebGLRenderTarget;
+    this.sun.position.set(W / 2 - 160, 300, W / 2 + 110); this.sun.target.position.set(W / 2, 0, W / 2); this.sun.target.updateMatrixWorld();
+    const shadow = this.renderer.shadowMap.enabled; this.renderer.shadowMap.enabled = true;
+    const zr = this.zoneMat ? this.zoneMat.uniforms.uR.value : 0; if (this.zoneMat) this.zoneMat.uniforms.uR.value = 1e5;
+    this.renderer.setRenderTarget(rt);
+    this.renderer.render(this.scene, cam);
+    const px = new Uint8Array(N * N * 4);
+    this.renderer.readRenderTargetPixels(rt, 0, 0, N, N, px);
+    this.renderer.setRenderTarget(null);
+    this.renderer.shadowMap.enabled = shadow; this.scene.fog = fog;
+    sc.left = old.l; sc.right = old.r; sc.top = old.t; sc.bottom = old.b; sc.far = old.f; sc.updateProjectionMatrix();
+    this.sun.shadow.mapSize.copy(oldSize); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null as unknown as THREE.WebGLRenderTarget;
+    this.sun.position.copy(sp); this.sun.target.position.copy(tp);
+    if (this.zoneMat) this.zoneMat.uniforms.uR.value = zr;
+    for (const o of hid) o.visible = true;
+    rt.dispose();
+    const c = document.createElement('canvas'); c.width = c.height = N;
+    const ctx = c.getContext('2d')!, img = ctx.createImageData(N, N);
+    // WebGL liest von unten nach oben: Zeilen umdrehen
+    for (let y = 0; y < N; y++) img.data.set(px.subarray((N - 1 - y) * N * 4, (N - y) * N * 4), y * N * 4);
+    ctx.putImageData(img, 0, 0);
+    return c;
+  }
+
   /** Freiflug beenden: Kamera wieder wie in der Lobby */
   endFly() {
     if (!this.flyMode) return;
