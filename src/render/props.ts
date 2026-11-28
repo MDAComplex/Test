@@ -558,6 +558,29 @@ export function buildProps(map: MapData, ctx: PropCtx) {
         for (const sd of [-1.6, 1.6]) { b.box(K.dark, 0.04, 0.4, 0.04, 0, 1.95, sd); b.geo(unit.sph, glow.lantern, 0, 1.5, sd, 0.32, 0.45, 0.32); b.cyl(K.dark, 0.2, 0.06, 0, 1.08, sd, 8); b.cyl(K.dark, 0.2, 0.06, 0, 1.94, sd, 8); }
         break;
       }
+      case 'stepstone':
+        b.at(p.x, p.y, a, s);
+        b.geo(cylG(1, 1.1, 9), 0xb9b3a8, 0, 0.08, 0, 0.75, 0.2, 0.65);
+        b.geo(cylG(1, 1, 9), 0xd2ccc0, 0, 0.19, 0, 0.62, 0.04, 0.52);
+        break;
+      case 'pondrock':
+        b.at(p.x, p.y, a, s);
+        b.blob(0x8a8378, 1.2, 0, 0.6, 0, 1.2, 0.8, 1, 0, true); b.blob(0x9c958a, 0.7, 0.9, 0.35, 0.4, 1, 0.8, 1, 1, true);
+        b.geo(unit.blob1, 0x5f9a3f, 0, 1.2, 0, 0.9, 0.18, 0.8);
+        break;
+      case 'shishi': {
+        // Shishi-odoshi: Bambusrohr kippt, Wasser läuft in ein Steinbecken
+        b.at(p.x, p.y, a);
+        b.blob(0x9c958a, 0.7, 0, 0.3, 0, 1.1, 0.6, 1);
+        b.geo(cylG(1, 0.8, 12), 0x8a8378, 1.3, 0.3, 0, 0.6, 0.6, 0.6); b.geo(new THREE.CircleGeometry(0.48, 12).rotateX(-Math.PI / 2), ctx.water, 1.3, 0.61, 0);
+        for (const sz of [-0.3, 0.3]) b.cyl(0x8fcf5a, 0.06, 1.1, 0.4, 0.55, sz, 6);
+        b.cyl(0x7cbf4a, 0.08, 1.4, -0.3, 1.0, 0, 6, 0, 0, Math.PI / 2 - 0.3);
+        const { g } = group(p.x, p.y, a);
+        const pivot = new THREE.Group(); pivot.position.set(0.4, 1.0, 0); g.add(pivot);
+        const tube = new THREE.Mesh(cylG(1, 1, 8), ctx.toon(0x8fcf5a)); tube.scale.set(0.1, 1.6, 0.1); tube.rotation.z = Math.PI / 2; tube.position.x = 0.3; pivot.add(tube);
+        ctx.anims.push((t) => { const ph = (t * 0.25) % 1; pivot.rotation.z = ph < 0.85 ? 0.35 - ph * 0.15 : -0.45 + (ph - 0.85) * 4; });
+        break;
+      }
       case 'stonelantern':
         b.at(p.x, p.y, a);
         b.box(K.stone, 0.7, 0.2, 0.7, 0, 0.1, 0); b.cyl(K.stone, 0.16, 1.0, 0, 0.7, 0, 8);

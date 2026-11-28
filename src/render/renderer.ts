@@ -627,8 +627,8 @@ export class Renderer {
       const rv = map.river;
       c.lineCap = 'round';
       c.lineJoin = 'round';
-      c.strokeStyle = 'rgba(0,0,0,0)';
-      c.lineWidth = (rv.width + 70) * k;
+      c.strokeStyle = '#5cd3dc';
+      c.lineWidth = (rv.width + 40) * k;
       c.beginPath();
       rv.pts.forEach((pt, i) => (i ? c.lineTo(pt.x * k, pt.y * k) : c.moveTo(pt.x * k, pt.y * k)));
       c.stroke();
@@ -1400,7 +1400,7 @@ export class Renderer {
           break;
         case 'water':
           // Flusswasser wird unten aus den Fluss-Daten gezeichnet (inkl. unter den Brücken)
-          if (o.r !== game.map.river.width / 2 && o.r !== RAIL_R && o.r !== FOUNTAIN_R) waterParts.push({ x, z, r: o.r * S });
+          if (o.r !== game.map.river.width / 2 && o.r !== RAIL_R && o.r !== FOUNTAIN_R && !game.map.ponds.some((pd) => pd.koi && Math.hypot(pd.x - o.x, pd.y - o.y) < 5)) waterParts.push({ x, z, r: o.r * S });
           break;
         case 'fence': {
           const horiz = o.w > o.h;
@@ -1489,10 +1489,11 @@ export class Renderer {
             // Schaum am Ufer
             float foam = smoothstep(0.8, 0.96, edge) * (0.65 + 0.35 * sin(u * 2.3 - uT * 2.6));
             // Mündung: zur Küste hin heller und flacher, Ufer-Schaum verschwindet, dann weich ausblenden
-            float mouth = 1.0 - smoothstep(-2.0, 10.0, vEdge);
+            float mouth = 1.0 - smoothstep(-1.0, 6.0, vEdge);
             foam *= 1.0 - mouth;
             col = mix(col, vec3(0.95, 0.98, 1.0), foam);
-            col = mix(col, vec3(0.45, 0.85, 0.9), mouth * 0.85);
+            // Mündung: gleiche Farbe wie das flache Meer an der Küste
+            col = mix(col, vec3(0.36, 0.83, 0.86), mouth);
             // über dem Meer weich ins Flachwasser ausblenden
             float a = 1.0 - smoothstep(1.0, 8.0, -vEdge);
             gl_FragColor = vec4(col, a);
@@ -1576,6 +1577,24 @@ export class Renderer {
         }
       }
       world.add(grp);
+    }
+    // Koi-Teich: Toon-Wasser (zwei Farbstufen, weiße Schaumlinie am Ufer, wandernde Wellenstriche)
+    for (const pd of game.map.ponds) {
+      if (!pd.koi) continue;
+      const tm = new THREE.ShaderMaterial({
+        uniforms: { uT: this.windTime, uR: { value: pd.r * S } },
+        vertexShader: `varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+        fragmentShader: `uniform float uT; uniform float uR; varying vec2 vUv; varying vec3 vW; void main(){
+          float d = 1.0 - length(vUv - 0.5) * 2.0; float x = vW.x, z = vW.z, t = uT;
+          vec3 c = d < 0.35 ? vec3(0.33,0.78,0.9) : vec3(0.16,0.55,0.85);
+          float w = sin(x*0.9 + sin(z*0.6+t)*1.5 - t*1.3);
+          c = mix(c, vec3(0.92,0.98,1.0), step(0.93, w) * step(0.15, d));
+          c = mix(c, vec3(1.0), step(d, 0.05 + 0.02*sin(x*3.0+t*2.0)));
+          gl_FragColor = vec4(c, 1.0); }`,
+      });
+      this.perRound.push(tm);
+      const wm = flat(add(this.g.circle, tm, pd.x * S, 0.05, pd.y * S, pd.r * S, pd.r * S, 1));
+      wm.receiveShadow = false;
     }
     // gefrorener Teich: Eisfläche mit Rissen
     for (const pd of game.map.ponds) {

@@ -762,6 +762,11 @@ function buildLayout() {
         obstacles.push({ kind: 'water', x: q.x, y: q.y, r: rad, w: rad * 2, h: rad * 2 });
         prop('koibridge', q.x, q.y, { s: rad });
         for (const a of [0.6, 2.2, 3.8, 5.3]) prop('stonelantern', q.x + Math.cos(a) * (rad + 70), q.y + Math.sin(a) * (rad + 70), { a });
+        // japanische Details: Trittsteine durchs Wasser, Bambus-Wasserspiel, Felsen am Ufer, Schilf
+        for (let i = 0; i < 6; i++) { const t = -0.75 + i * 0.3; prop('stepstone', q.x + Math.cos(2.9) * rad * t + Math.sin(i) * 12, q.y + Math.sin(2.9) * rad * t + 40, { a: i, s: 0.9 + (i % 2) * 0.2 }); }
+        prop('shishi', q.x + Math.cos(4.5) * (rad - 10), q.y + Math.sin(4.5) * (rad - 10), { a: 4.5 + Math.PI });
+        for (const a of [1.3, 3.2, 5.9]) prop('pondrock', q.x + Math.cos(a) * (rad + 20), q.y + Math.sin(a) * (rad + 20), { a, s: 1 + (a % 1) * 0.6 });
+        for (const a of [0.2, 1.7, 4.0]) prop('reed', q.x + Math.cos(a) * (rad - 25), q.y + Math.sin(a) * (rad - 25), { a, s: 1 });
       }
     }
   }
@@ -1024,7 +1029,7 @@ function buildLayout() {
       const ok = houses.every((h) => { for (let k = 1; k <= 10; k++) { const x = out.x + (best!.x - out.x) * k / 10, y = out.y + (best!.y - out.y) * k / 10; if (rectGap0(h, x, y) < 40) return false; } return true; });
       if (ok) pts.push({ x: (out.x + best.x) / 2 + d.nx * 60, y: (out.y + best.y) / 2 + d.ny * 60 }, best);
     }
-    roads.push({ pts, w: 76, stone: true, door: true });
+    roads.push({ pts, w: 72, stone: true, door: true });
   }
   const rectGap = (h: House, x: number, y: number) => Math.hypot(Math.max(0, Math.abs(x - h.x) - h.s / 2), Math.max(0, Math.abs(y - h.y) - h.s / 2));
   for (const h of houses) {

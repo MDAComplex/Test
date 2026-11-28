@@ -135,17 +135,24 @@ export function buildGround(map: MapData, mat: (c: number, lift: number) => THRE
   // Flussufer: gleichmäßiger Sandstreifen entlang des Wassers (gleiche Kurve wie das Wasser)
   {
     // nur an Land (endet vor der Küste, dort übernimmt der Strand)
-    const line = smooth(map.river.pts, 30).filter((q) => isMainLand(q.x, q.y, 60));
+    const line = smooth(map.river.pts, 30).filter((q) => isMainLand(q.x, q.y, 240));
     if (line.length > 1) put('bank', 0xecd59a, -1, ribbon(line, map.river.width + 16 + 64, 0.006, true, false));
   }
-  // Steinwege (Tempel): heller Stein mit dunklerem Rand, gerade Kante an der Tür
+  // Steinwege (Tempel): einzelne helle Steinplatten mit Fugen und schmalen Randsteinen, folgen der Kurve
   for (const rd of map.roads) {
     if (!rd.stone) continue;
-    const line = smooth(rd.pts, 25);
-    put('stoneEdge', 0x9a948a, 4, ribbon(line, rd.w + 16, Y.dirtEdge, false, true));
-    put('stone', 0xdcd6c8, 5, ribbon(line, rd.w, Y.dirt, false, true));
-    // Fugen quer zum Weg
-    for (let i = 2; i < line.length - 1; i += 2) { const a = line[i - 1], b = line[i + 1]; put('stoneEdge', 0x9a948a, 6, rect(line[i].x, line[i].y, 4, rd.w, Y.dirt + 0.002, 0, Math.atan2(b.y - a.y, b.x - a.x))); }
+    const line = smooth(rd.pts, 4);
+    let acc = 0, k = 0;
+    for (let i = 1; i < line.length; i++) {
+      const a = line[i - 1], b = line[i], seg = Math.hypot(b.x - a.x, b.y - a.y), ang = Math.atan2(b.y - a.y, b.x - a.x);
+      acc += seg;
+      if (acc < 29) continue;
+      acc = 0;
+      const nx = -Math.sin(ang), ny = Math.cos(ang);
+      put(k % 2 ? 'slabB' : 'slabA', k % 2 ? 0xebe5d6 : 0xf4efe3, 5, rect(b.x, b.y, 26, 72, Y.dirt, 0, ang));
+      for (const sd of [-1, 1]) put('slabEdge', 0x9a948a, 4, rect(b.x + nx * 42 * sd, b.y + ny * 42 * sd, 30, 5, Y.dirt - 0.001, 0, ang));
+      k++;
+    }
   }
   // Erdwege (Rand etwas dunkler)
   for (const rd of map.roads) {
