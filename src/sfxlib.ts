@@ -94,6 +94,12 @@ function slam(o: Float32Array, at: number, vol: number, r: () => number, body = 
   swoosh(o, at, 0.08, vol * 0.9, body * 2, body, 1.5, r, (t) => Math.exp(-t * 4));
   thump(o, at, body * 0.45, 0.07, vol * 0.5);
 }
+/** helles Waffen-Klack ohne tiefen Rumms (Knack + kurzer Metallklang) */
+function clack(o: Float32Array, at: number, vol: number, r: () => number, ring = 3400) {
+  swoosh(o, at, 0.006, vol, 6000, 4000, 1, r, (t) => 1 - t);
+  swoosh(o, at, 0.045, vol * 0.8, ring, ring * 0.9, 7, r, (t) => Math.exp(-t * 5));
+  swoosh(o, at, 0.03, vol * 0.35, 1400, 1100, 2, r, (t) => Math.exp(-t * 6));
+}
 /** einfache Schlagzeug-Klänge für die Siegesmusik */
 function kick(o: Float32Array, at: number, vol: number) { thump(o, at, 55, 0.25, vol); }
 function snare(o: Float32Array, at: number, vol: number, r: () => number) { swoosh(o, at, 0.15, vol, 3000, 1800, 0.7, r, (t) => Math.exp(-t * 5)); soft(o, at, 200, 160, 0.08, vol * 0.4, 0.001, 0); }
@@ -137,8 +143,11 @@ export function renderFx(kind: FxKind, v: FxVar): Float32Array {
     case 'weapon':
       // Waffe aufnehmen: Griff, Verschluss zurück, hart nach vorn
       // gewählt: A ohne Einrast-Knall (nur Griff und Kratzen)
-      o = buf(0.4); rustle(o, 0, 0.12, 0.4, r); scrape(o, 0.12, 0.1, 0.6, 1800, 3200, r); reverb(o, 0.08);
-      return norm(o, 0.38);
+      // Varianten: Klack behalten, nur den tiefen dumpfen Teil weglassen
+      if (v === 'A') { o = buf(0.5); rustle(o, 0, 0.12, 0.4, r); scrape(o, 0.12, 0.1, 0.6, 1800, 3200, r); clack(o, 0.3, 1, r); reverb(o, 0.08); }
+      else if (v === 'B') { o = buf(0.45); scrape(o, 0, 0.1, 0.55, 1800, 3200, r); clack(o, 0.18, 1, r); reverb(o, 0.08); }
+      else { o = buf(0.35); clack(o, 0, 0.7, r, 2600); clack(o, 0.12, 1, r); reverb(o, 0.08); }
+      return norm(o, 0.6);
       break;
     case 'kill':
       // Basis C (Bass-Schlag, fallender Swoosh, heller Ton), ohne schrilles Pfeifen
