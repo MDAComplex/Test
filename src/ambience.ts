@@ -2,7 +2,7 @@
  * Biom-Atmosphären: werden einmal als Schleife (Samples) berechnet und dann im Spiel geloopt.
  * Nur Instrumente und Naturgeräusche, kein Gesang. Alles bewusst leise und dezent.
  */
-export type AmbKind = 'grove' | 'grove2' | 'beach' | 'forest' | 'snow' | 'snow2' | 'desert' | 'desert2';
+export type AmbKind = 'grove' | 'grove2' | 'grove3' | 'grove4' | 'beach' | 'forest' | 'snow' | 'snow2' | 'snow3' | 'snow4' | 'desert' | 'desert2' | 'desert3' | 'desert4';
 export const SR = 22050;
 export const LOOP_S = 32;
 
@@ -102,7 +102,23 @@ export function renderAmbience(kind: AmbKind): { L: Float32Array; R: Float32Arra
     for (let i = 0; i < N; i++) { const t = i / N; w[i] *= 0.6 + 0.4 * Math.sin(t * Math.PI * 2 * slow) * Math.sin(t * Math.PI * 2 * (slow + 1) + 1); }
     b.add(w, 0, vol, -0.2); b.add(w.slice().reverse(), 0, vol * 0.8, 0.2);
   };
-  if (kind === 'grove' || kind === 'grove2') {
+  if (kind === 'grove3' || kind === 'grove4') {
+    // Japanischer: Shamisen-artige Zupfer (hart angeschlagen), Shakuhachi im Vordergrund, Windspiel (Fūrin), leise Taiko
+    const sc = kind === 'grove3' ? [64, 65, 69, 71, 72, 76, 77, 81, 83] : [62, 63, 67, 69, 70, 74, 75, 79, 81];
+    windBed(0.03, 0.02, 2);
+    const beat = kind === 'grove3' ? 0.5 : 0.6;
+    const pat = kind === 'grove3' ? [4, -1, 3, 2, -1, 1, 2, -1, 4, 5, 4, -1, 2, -1, -1, -1] : [0, 2, -1, 3, 4, -1, 3, -1, 2, -1, 0, 1, -1, 0, -1, -1];
+    for (let t = 0, i = 0; t < LOOP_S - 1.5; t += beat, i++) { const st = pat[i % pat.length]; if (st >= 0) b.add(pluck(midi(sc[st]), 1.4, r, 0.99, 0.85), at(t), 0.26, -0.25); }
+    // Shakuhachi: lange, atmende Töne mit Tonhöhen-Biegung am Anfang
+    const phr = kind === 'grove3' ? [[1, 6, 3.5], [5.5, 5, 2.5], [9, 7, 4], [17, 6, 3], [21, 4, 4.5], [27, 5, 3.5]] : [[2, 5, 4], [7, 6, 3], [12, 4, 4.5], [18, 7, 3], [23, 5, 5]];
+    for (const [t, st, d] of phr) { const f = flute(midi(sc[st]), d, r, 0.45); b.add(f, at(t), 0.2, 0.25); }
+    // Windspiel: hohe, klare Glöckchen, zufällig
+    for (let t = 0.5; t < LOOP_S - 1; t += 1.5 + r() * 3) b.add(bell(midi(sc[6 + Math.floor(r() * 3)] + 12), 2.5, 1.5, [[1, 1], [2.4, 0.4], [4.1, 0.15]]), at(t), 0.05, 0.6);
+    // leise Taiko: tiefer Schlag alle 4 Takte
+    const taiko: number[] = []; for (let i = 0; i < 0.7 * SR; i++) { const t = i / SR; taiko.push(Math.sin(t * Math.PI * 2 * (70 - t * 40)) * Math.exp(-t * 7)); }
+    for (let t = 0; t < LOOP_S - 1; t += beat * 8) { b.add(Float32Array.from(taiko), at(t), 0.18, 0); b.add(Float32Array.from(taiko), at(t + beat * 6), 0.1, 0); }
+    reverb(b, 0.4);
+  } else if (kind === 'grove' || kind === 'grove2') {
     // Japanisch: Koto (pentatonisch, In-Skala) + Shakuhachi-Flöte, leiser Wind, ab und zu ein Wasserspiel-Klack
     const scale = kind === 'grove' ? [62, 63, 67, 69, 70, 74, 75, 79] : [64, 65, 69, 71, 72, 76, 77, 81];
     windBed(0.05, 0.02, 2);
@@ -126,20 +142,42 @@ export function renderAmbience(kind: AmbKind): { L: Float32Array; R: Float32Arra
     let t0 = 0; const ampl = new Float32Array(N);
     for (let k = 0; t0 < LOOP_S; k++) { const p = per[k % per.length]; for (let i = at(t0); i < Math.min(N, at(t0 + p)); i++) { const u = (i / SR - t0) / p; ampl[i] = Math.pow(Math.sin(Math.PI * Math.min(1, u * 1.6)), 2) * 0.85 + 0.15; } t0 += p; }
     for (let i = 0; i < N; i++) waves[i] *= ampl[i];
-    b.add(waves, 0, 0.5, -0.3); b.add(waves.slice().reverse(), at(3), 0.4, 0.3);
+    b.add(waves, 0, 0.32, -0.3); b.add(waves.slice().reverse(), at(3), 0.26, 0.3);
     const foam = noise(N, r, 0.4, 0.15); for (let i = 0; i < N; i++) foam[i] *= ampl[i] * ampl[i] * 0.4;
-    b.add(foam, 0, 0.25, 0);
-    for (const t of [5.5, 19]) b.add(gull(r), at(t), 0.06, t < 10 ? -0.6 : 0.5);
+    b.add(foam, 0, 0.12, 0);
+    for (const [t, p] of [[3, -0.6], [9.5, 0.4], [16, -0.2], [22.5, 0.7], [28, -0.5]]) b.add(gull(r), at(t), 0.05 + r() * 0.03, p);
     reverb(b, 0.2);
   } else if (kind === 'forest') {
     // Wald: Blätterrauschen im Wind, Vögel in verschiedenen Entfernungen, ein Specht
-    windBed(0.22, 0.12, 3);
+    // leises Blätterrauschen, dafür viele Vögel (nah und fern)
+    windBed(0.05, 0.08, 3);
     const leaves = noise(N, r, 0.5, 0.25); for (let i = 0; i < N; i++) leaves[i] *= 0.4 + 0.6 * Math.pow(Math.sin(i / N * Math.PI * 6 + 2), 2);
-    b.add(leaves, 0, 0.06, 0);
-    for (let t = 0.8; t < LOOP_S - 1; t += 1.6 + r() * 2.8) b.add(bird(r, r() < 0.3 ? 1 : 0), at(t), 0.05 + r() * 0.06, r() * 1.6 - 0.8);
+    b.add(leaves, 0, 0.015, 0);
+    for (let t = 0.3; t < LOOP_S - 1; t += 0.5 + r() * 1.2) b.add(bird(r, r() < 0.3 ? 1 : 0), at(t), 0.06 + r() * 0.1, r() * 1.8 - 0.9);
+    // Kuckuck in der Ferne
+    for (const t of [9, 25]) for (const [dt, m] of [[0, 76], [0.45, 72]]) b.add(flute(midi(m), 0.35, r, 0.05), at(t + dt), 0.05, -0.5);
     const knock: number[] = []; for (let k = 0; k < 8; k++) { for (let i = 0; i < 300; i++) knock.push(Math.sin(i * 0.5) * Math.exp(-i / 60)); for (let i = 0; i < 1500; i++) knock.push(0); }
     b.add(Float32Array.from(knock), at(14), 0.05, 0.6);
     reverb(b, 0.25);
+  } else if (kind === 'snow3' || kind === 'snow4') {
+    // weihnachtlich und fröhlich: Dur, Schlittenglöckchen im Takt, Glockenspiel-Melodie, Pizzicato-Bass, Kaminknistern
+    windBed(0.025, 0.03, 2);
+    const waltz = kind === 'snow3', beat = waltz ? 0.42 : 0.5;
+    const prog = waltz ? [[60, 64, 67], [65, 69, 72], [67, 71, 74], [60, 64, 67]] : [[67, 71, 74], [60, 64, 67], [62, 66, 69], [67, 71, 74]];
+    const mel = waltz ? [76, 76, 76, 76, 76, 76, 76, 79, 72, 74, 76, -1, 77, 77, 77, 77, 77, 76, 76, 76, 79, 79, 77, 74, 72, -1] : [79, 81, 79, 77, 76, 77, 79, -1, 74, 76, 77, -1, 76, 77, 79, -1, 79, 81, 79, 77, 76, 77, 79, -1, 74, -1, 79, -1, 76, 72, -1, -1];
+    const barLen = beat * (waltz ? 3 : 4);
+    for (let k = 0; k * barLen < LOOP_S - 0.5; k++) {
+      const ch = prog[k % 4];
+      b.add(pluck(midi(ch[0] - 24), 1.2, r, 0.99, 0.3), at(k * barLen), 0.3, 0);
+      for (let j = 1; j < (waltz ? 3 : 4); j++) for (const m of ch) b.add(pluck(midi(m - 12), 0.6, r, 0.985, 0.4), at(k * barLen + j * beat), 0.08, 0.1);
+      b.add(pad(ch.map(midi), barLen + 1, 0.2), at(k * barLen), 0.06, 0);
+    }
+    for (let i = 0, t = 0; t < LOOP_S - 1; i++, t += beat) { const m = mel[i % mel.length]; if (m > 0) b.add(bell(midi(m), 2, 2.4), at(t), 0.13, Math.sin(i) * 0.3); }
+    // Schlittenglöckchen auf jedem Schlag (leise)
+    for (let t = 0; t < LOOP_S - 0.3; t += beat) { const n = noise(1800, r, 0.9, 0.6); const jg = new Float32Array(1800); for (let i = 0; i < 1800; i++) jg[i] = (n[i] * 0.5 + Math.sin(i * 1.1) * 0.3 + Math.sin(i * 1.57) * 0.3) * Math.exp(-i / 500); b.add(jg, at(t), 0.035, 0.4); }
+    // Kaminknistern
+    for (let t = 0; t < LOOP_S; t += 0.05 + r() * 0.25) { const c = noise(120, r, 0.9, 0.5); for (let i = 0; i < 120; i++) c[i] *= Math.exp(-i / 25); b.add(c, at(t), 0.03 * r(), -0.5); }
+    reverb(b, 0.3);
   } else if (kind === 'snow' || kind === 'snow2') {
     // Winter: Spieldose/Celesta, weiche Streicherfläche, kalter Wind, ganz leise Schlittenglöckchen
     windBed(0.07, 0.03, 2);
@@ -152,6 +190,25 @@ export function renderAmbience(kind: AmbKind): { L: Float32Array; R: Float32Arra
     const bells: number[] = []; for (let k = 0; k < 10; k++) { for (let i = 0; i < 900; i++) bells.push((Math.sin(i * 0.9) + Math.sin(i * 1.37)) * Math.exp(-i / 250) * (r() * 0.4 + 0.6)); for (let i = 0; i < 1400; i++) bells.push(0); }
     b.add(Float32Array.from(bells), at(kind === 'snow' ? 11 : 23), 0.025, 0.4);
     reverb(b, 0.4);
+  } else if (kind === 'desert3' || kind === 'desert4') {
+    // desert3: Wild-West (Gitarre gezupft im Wechselbass, Mundharmonika-artige Töne, Hufgetrappel fern)
+    // desert4: Oase (Oud-artige Zupfer, Handtrommel, Wind, sehr ruhig)
+    windBed(0.1, 0.05, 2);
+    if (kind === 'desert3') {
+      const prog = [[52, 56, 59], [57, 61, 64], [59, 63, 66], [52, 56, 59]], beat = 0.45;
+      for (let k = 0; k * beat * 8 < LOOP_S - 1; k++) { const ch = prog[k % 4]; for (let j = 0; j < 8; j++) { const m = j % 2 === 0 ? ch[0] - 12 + (j % 4 === 2 ? 7 : 0) : ch[1 + (j % 3 === 0 ? 1 : 0)]; b.add(pluck(midi(m), 1.6, r, 0.993, 0.5), at((k * 8 + j) * beat), j % 2 ? 0.12 : 0.2, -0.2); } }
+      for (const [t, m, d] of [[3.6, 71, 1.4], [5.4, 68, 1], [7.2, 66, 2.5], [18, 71, 1.4], [19.8, 73, 1], [21.6, 71, 2.8]] as const) { const f = flute(midi(m), d, r, 0.35); for (let i = 0; i < f.length; i++) f[i] = Math.tanh(f[i] * 2.2) * 0.6; b.add(f, at(t), 0.1, 0.3); }
+      const hoof: number[] = []; for (let k = 0; k < 24; k++) { for (const gap of [0.08, 0.1, 0.2]) { for (let i = 0; i < 400; i++) hoof.push(Math.sin(i * 0.12) * Math.exp(-i / 80)); for (let i = 0; i < gap * SR; i++) hoof.push(0); } }
+      b.add(Float32Array.from(hoof), at(10), 0.02, 0.7);
+    } else {
+      const sc = [50, 51, 54, 55, 57, 58, 61, 62], beat = 0.55;
+      const pat = [0, 1, 2, 1, 0, -1, 3, 2, 4, 3, 2, 1, 0, -1, -1, -1];
+      for (let t = 0, i = 0; t < LOOP_S - 1.5; t += beat, i++) { const st = pat[i % pat.length]; if (st >= 0) { b.add(pluck(midi(sc[st]), 1.8, r, 0.994, 0.7), at(t), 0.2, -0.2); if (i % 4 === 0) b.add(pluck(midi(sc[st] + 12), 1.2, r, 0.99, 0.7), at(t + 0.06), 0.07, -0.1); } }
+      const drum = (f: number, len: number) => { const o = new Float32Array(len * SR | 0); for (let i = 0; i < o.length; i++) { const t = i / SR; o[i] = Math.sin(t * Math.PI * 2 * f * (1 - t)) * Math.exp(-t * 12); } return o; };
+      for (let t = 0; t < LOOP_S - 0.5; t += beat * 4) { b.add(drum(110, 0.4), at(t), 0.15, 0); b.add(drum(220, 0.2), at(t + beat * 1.5), 0.08, 0.2); b.add(drum(220, 0.2), at(t + beat * 3), 0.08, 0.2); }
+      b.add(flute(midi(62), 5, r, 0.4), at(12), 0.08, 0.3);
+    }
+    reverb(b, 0.3);
   } else {
     // Wüste: heißer Wind, tiefer Bordun, langsame Gitarre (phrygisch), Röhrenflöte, ganz leise Rassel
     windBed(0.16, 0.05, 2);
