@@ -504,6 +504,9 @@ export class Renderer {
   private prismR = (() => { const sh = new THREE.Shape(); sh.moveTo(-0.5, 0); sh.lineTo(0.5, 0); sh.lineTo(0.5, 1); sh.closePath(); const g = new THREE.ExtrudeGeometry(sh, { depth: 1, bevelEnabled: false }); g.translate(0, 0, -0.5); g.rotateY(Math.PI / 2); return g; })();
   private houseExtras: { x: number; z: number; sx: number; sz: number; mat: THREE.Material; y?: number; sy?: number }[] = [];
   private propAnims: ((t: number, dt: number) => void)[] = [];
+  /** Darstellung der Zone (0 = bisher, 1 = Sturm violett, 2 = dunkel gestreift, 3 = Warnrot) */
+  zoneMode = 0;
+  setZoneMode(m: number) { this.zoneMode = m; if (this.zoneMat) this.zoneMat.uniforms.uMode.value = m; }
   private propRoofs: { mesh: THREE.Object3D; x: number; y: number; w: number; h: number }[] = [];
   // Wetter je Biom (Schnee, Blüten) und Fußspuren im Schnee
   private weather: { pts: THREE.Points; mat: THREE.PointsMaterial; vel: Float32Array; kind: string; a: number } | null = null;
@@ -1655,15 +1658,37 @@ export class Renderer {
     this.zoneMat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { uC: { value: new THREE.Vector2() }, uR: { value: 0 }, uN: { value: new THREE.Vector2() }, uNR: { value: 0 } },
+      uniforms: { uC: { value: new THREE.Vector2() }, uR: { value: 0 }, uN: { value: new THREE.Vector2() }, uNR: { value: 0 }, uMode: { value: this.zoneMode }, uT: this.windTime },
       vertexShader: `varying vec2 vXZ; void main(){ vec4 wp = modelMatrix * vec4(position,1.0); vXZ = wp.xz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
-      fragmentShader: `uniform vec2 uC; uniform float uR; uniform vec2 uN; uniform float uNR; varying vec2 vXZ;
+      fragmentShader: `uniform vec2 uC; uniform float uR; uniform vec2 uN; uniform float uNR; uniform int uMode; uniform float uT; varying vec2 vXZ;
         void main(){
           float d = distance(vXZ, uC);
           vec4 col = vec4(0.0);
-          if (d > uR) col = vec4(0.22, 0.32, 0.9, 0.32);
-          float edge = 1.0 - smoothstep(0.0, 0.3, abs(d - uR));
-          col = mix(col, vec4(0.65, 0.82, 1.0, 0.95), edge);
+          float out_ = step(uR, d);
+          vec4 edgeC = vec4(0.65, 0.82, 1.0, 0.95);
+          float edgeW = 0.3;
+          if (uMode == 0) {
+            col = vec4(0.22, 0.32, 0.9, 0.32) * out_;
+          } else if (uMode == 1) {
+            // Sturm: violette Wolken, die über den Boden ziehen
+            float n = sin(vXZ.x * 0.12 + uT * 0.6) * sin(vXZ.y * 0.1 - uT * 0.4) + sin((vXZ.x + vXZ.y) * 0.07 + uT * 0.3) * 0.6;
+            col = vec4(mix(vec3(0.42, 0.18, 0.75), vec3(0.75, 0.45, 1.0), smoothstep(-0.6, 1.2, n)), 0.5 + n * 0.06) * out_;
+            edgeC = vec4(1.0, 0.75, 1.0, 1.0); edgeW = 0.55;
+          } else if (uMode == 2) {
+            // Dunkel mit wandernden Diagonalstreifen, heller Rand
+            float st = step(0.5, fract((vXZ.x + vXZ.y) * 0.18 - uT * 0.5));
+            col = vec4(mix(vec3(0.05, 0.08, 0.2), vec3(0.12, 0.16, 0.35), st), 0.58) * out_;
+            edgeC = vec4(0.45, 1.0, 1.0, 1.0); edgeW = 0.5;
+          } else {
+            // Rot-orange Warnsturm, pulsierend
+            float pu = 0.5 + 0.5 * sin(uT * 3.0);
+            col = vec4(mix(vec3(0.85, 0.22, 0.12), vec3(1.0, 0.45, 0.15), pu), 0.38 + pu * 0.08) * out_;
+            edgeC = vec4(1.0, 0.9, 0.6, 1.0); edgeW = 0.5;
+          }
+          float edge = 1.0 - smoothstep(0.0, edgeW, abs(d - uR));
+          // innen am Rand ein weicher Schein (zeigt die Grenze von innen)
+          float inner = (1.0 - out_) * (1.0 - smoothstep(0.0, 3.0, uR - d)) * (uMode == 0 ? 0.0 : 0.35);
+          col = mix(col, edgeC, max(edge, inner * 0.5));
           if (uNR > 0.0) { float nl = 1.0 - smoothstep(0.0, 0.16, abs(distance(vXZ, uN) - uNR)); col = mix(col, vec4(1.0), nl * 0.85); }
           if (col.a < 0.01) discard;
           gl_FragColor = col;
@@ -2161,6 +2186,7 @@ export class Renderer {
     const me = game.player;
     if (v.root.visible && !f.isPlayer && me.phase === 'fall' && me.z > CHUTE_Z && f.phase === 'fall'
       && this.camera.position.distanceTo(new THREE.Vector3(f.x * S, f.z * S, f.y * S)) < 13) v.root.visible = false;
+    if (f.isPlayer) this.setGhost(v.root, f.alive && f.phase === 'ground' && f.inBush);
     v.root.position.set(f.x * S, f.z * S, f.y * S);
     const speed = Math.hypot(f.vx, f.vy);
     const falling = f.phase === 'fall';
@@ -2734,6 +2760,42 @@ export class Renderer {
       }
     }
     if (dirty) st.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Spieler im Busch: ganze Figur gleichmäßig halbdurchsichtig (Tiefen-Vorlauf, damit sich Teile nicht überlagern) */
+  private ghostOn = false;
+  private ghostParts: { mesh: THREE.Mesh; orig: THREE.Material | THREE.Material[]; ghost: THREE.Material; depth: THREE.Mesh }[] = [];
+  private ghostRoot: THREE.Object3D | null = null;
+  private setGhost(root: THREE.Object3D, on: boolean) {
+    if (on === this.ghostOn && root === this.ghostRoot) return;
+    if (root !== this.ghostRoot) {
+      for (const g of this.ghostParts) { g.mesh.material = g.orig; g.depth.removeFromParent(); }
+      this.ghostParts = [];
+      this.ghostRoot = root;
+    }
+    this.ghostOn = on;
+    // beim Einschalten neu einsammeln (Waffe kann gewechselt haben), beim Ausschalten alles zurücksetzen
+    for (const g of this.ghostParts) { g.mesh.material = g.orig; g.mesh.renderOrder = 0; g.depth.removeFromParent(); }
+    this.ghostParts = [];
+    if (on) {
+      const depthMat = new THREE.MeshBasicMaterial({ colorWrite: false });
+      const cache = new Map<THREE.Material, THREE.Material>();
+      root.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh || Array.isArray(m.material)) return;
+        const orig = m.material as THREE.Material;
+        let ghost = cache.get(orig);
+        if (!ghost) { ghost = orig.clone(); ghost.transparent = true; ghost.opacity = 0.5; ghost.depthWrite = false; ghost.depthFunc = THREE.LessEqualDepth; cache.set(orig, ghost); }
+        const depth = new THREE.Mesh(m.geometry, depthMat); depth.renderOrder = 9; depth.visible = false;
+        this.ghostParts.push({ mesh: m, orig, ghost, depth });
+      });
+      for (const g of this.ghostParts) g.mesh.add(g.depth);
+    }
+    for (const g of this.ghostParts) {
+      g.mesh.material = on ? g.ghost : g.orig;
+      g.mesh.renderOrder = on ? 10 : 0;
+      g.depth.visible = on;
+    }
   }
 
   private updateSun() {

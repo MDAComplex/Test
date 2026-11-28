@@ -132,4 +132,9 @@ describe('Erreichbarkeit der Karte', () => {
     for (const k of ['lighthouse', 'signaltower', 'watertower', 'rangertower', 'windpump', 'windmill', 'waterfall', 'crane', 'clocktower', 'fountain', 'cafedeck', 'portal', 'campfire', 'beachbar', 'zen']) expect(props.has(k), k).toBe(true);
     expect(g.map.houses.filter((h) => h.cafe).length).toBe(1);
   });
+  it('auf der Café-Terrasse stehen keine Büsche, Bäume oder Felsen', () => {
+    const deck = g.map.props.find((p) => p.k === 'cafedeck')!;
+    const bad = g.map.obstacles.filter((o) => ['bush', 'tree', 'rock', 'barrel'].includes(o.kind) && !o.hide && Math.hypot(o.x - deck.x, o.y - deck.y) < 260);
+    expect(bad.map((o) => o.kind)).toEqual([]);
+  });
 });

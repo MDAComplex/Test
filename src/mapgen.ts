@@ -574,6 +574,8 @@ function buildLayout() {
           cafeDone = true;
           hs.awning = 0x2f7a55; hs.cafe = true;
           prop('cafedeck', d.x + d.nx * 170, d.y + d.ny * 170, { a: ang });
+          // Terrasse frei halten (keine Büsche, Bäume, Felsen)
+          for (const f of [80, 170, 260]) for (const l of [-160, 0, 160]) blocks.push({ x: d.x + d.nx * f - d.ny * l, y: d.y + d.ny * f + d.nx * l, r: 120 });
           const px = -d.ny, py = d.nx;
           for (const [f, l] of [[110, -120], [110, 0], [110, 120], [230, -65], [230, 65]]) prop('cafetable', d.x + d.nx * f + px * l, d.y + d.ny * f + py * l, { a: ang, c: [0xffffff, 0x2f7a55][(f + l) % 2 === 0 ? 0 : 1] });
           for (const l of [-185, 185]) for (const f of [80, 170, 260]) prop('planter', d.x + d.nx * f + px * l, d.y + d.ny * f + py * l, { a: ang });
