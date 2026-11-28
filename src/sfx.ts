@@ -97,7 +97,8 @@ export class Sfx {
   }
   /** alle Effekte vorab berechnen (kein Ruckeln beim ersten Mal) */
   prepareFx() { for (const k of Object.keys(Sfx.FX)) if (!this.fxBufs.has(k) && this.ctx) { const def = Sfx.FX[k], a = renderFx(def[0], def[1]); const b = this.ctx.createBuffer(1, a.length, FX_SR); b.copyToChannel(a, 0); this.fxBufs.set(k, b); } }
-  hit() { if (this.ok()) this.fx('hit'); }
+  // Treffer und Abschuss: wieder die ursprünglichen Töne
+  hit() { if (this.ok()) this.tone(880, 520, 0.06, 0.12, 'triangle'); }
   mateDown() { this.fx('mateDown'); }
   victory() { this.fx('confetti'); }
   pickupKind(kind: string) { if (!this.ok()) return; this.fx(kind === 'armor' || kind === 'armor25' ? 'shield' : kind === 'medkit' || kind === 'bigmed' ? 'medkit' : kind.startsWith('w:') ? 'weapon' : 'medkit'); }
@@ -335,5 +336,5 @@ export class Sfx {
     const pan = this.ctx.createStereoPanner(); pan.pan.value = Math.max(-0.7, Math.min(0.7, dx / 600));
     src.connect(g).connect(pan).connect(this.master); src.start(now);
   }
-  kill() { if (this.ok()) this.fx('kill'); }
+  kill() { if (this.ok()) { this.tone(660, 660, 0.08, 0.2, 'square'); setTimeout(() => this.ctx && this.enabled && this.tone(990, 990, 0.12, 0.2, 'square'), 90); } }
 }

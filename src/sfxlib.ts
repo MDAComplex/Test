@@ -185,11 +185,12 @@ export function renderFx(kind: FxKind, v: FxVar): Float32Array {
       reverb(o, 0.18, 1.2);
       break;
     case 'shield':
-      o = buf(0.9); swoosh(o, 0, 0.45, 0.6, 300, 3500, 2, r, (t) => t * t); shimmer(o, 0.3, 0.55, 0.22, 2200, r, 2); reverb(o, 0.25);
+      // kurz und sauber: ein einziger aufsteigender, gläserner Swoosh
+      o = buf(0.4); swoosh(o, 0, 0.28, 0.6, 600, 3800, 2, r, (t) => Math.sin(Math.PI * t)); shimmer(o, 0.05, 0.28, 0.2, 2600, r, 2); reverb(o, 0.15);
       break;
     case 'medkit':
-      // gewählt: B (zweimal Klett-Ratsch mit Rascheln)
-      o = buf(0.7); velcro(o, 0, 0.18, 0.55, r, 2600); velcro(o, 0.22, 0.14, 0.45, r, 3200); rustle(o, 0.05, 0.4, 0.3, r); reverb(o, 0.08);
+      // kurz und sauber: ein einzelner Klett-Ratsch mit etwas Stoff
+      o = buf(0.3); velcro(o, 0, 0.16, 0.6, r, 2800); rustle(o, 0, 0.18, 0.2, r); reverb(o, 0.06);
       break;
     case 'hit':
       // gewählt: C
@@ -200,7 +201,8 @@ export function renderFx(kind: FxKind, v: FxVar): Float32Array {
       // gewählt: A ohne Einrast-Knall (nur Griff und Kratzen)
       // Varianten: Klack behalten, nur den tiefen dumpfen Teil weglassen
       // gewählt: nur der Anfang (Greifen + Kratzen), kein Klack
-      o = buf(0.4); rustle(o, 0, 0.12, 0.4, r); scrape(o, 0.12, 0.1, 0.6, 1800, 3200, r); reverb(o, 0.08);
+      // kurz und sauber: ein einziges Kratzen des Verschlusses (kein Rascheln davor)
+      o = buf(0.22); scrape(o, 0, 0.12, 0.6, 1800, 3200, r); reverb(o, 0.06);
       return norm(o, 0.45);
       break;
     case 'kill':
