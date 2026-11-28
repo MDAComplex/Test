@@ -93,7 +93,7 @@ export function buildItem(kind: Kind, gradient: THREE.Texture): THREE.Group {
       e.translate(0, 0, -d / 2);
       return e;
     };
-    const sx = k, tilt = -0.45;
+    const sx = k, tilt = 0;
     const place = (geo: THREE.BufferGeometry, mat: THREE.Material, z: number) => {
       geo.scale(sx, sx, sx);
       put(geo, mat, 0, 0.42 * sx + 0.06, z * sx, tilt, 0, 0);

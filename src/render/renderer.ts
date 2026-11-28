@@ -462,6 +462,26 @@ export class Renderer {
 
   private boxMats = new Map<number, THREE.Material>();
   private cone4 = new THREE.CylinderGeometry(0, 1, 1, 4);
+  private gableTri = (() => { const sh = new THREE.Shape(); sh.moveTo(-0.5, 0); sh.lineTo(0.5, 0); sh.lineTo(0, 1); sh.closePath(); return new THREE.ShapeGeometry(sh); })();
+  private tileTex = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 8; const g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, 64, 8); g.fillStyle = 'rgba(0,0,0,0.28)'; for (let x = 0; x < 64; x += 8) g.fillRect(x, 0, 2, 8); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(5, 1); return t; })();
+  private hipCache = new Map<string, THREE.BufferGeometry>();
+  /** geschwungenes japanisches Walmdach: First entlang x, Traufen biegen sich zu den Ecken hoch */
+  private curvedHip(w: number, d: number, h: number, lift: number, ridge = 0.35) {
+    const key = [w, d, h, lift, ridge].map((v) => v.toFixed(2)).join('|');
+    const hit = this.hipCache.get(key);
+    if (hit) return hit;
+    const g = new THREE.PlaneGeometry(w, d, 28, 28); g.rotateX(-Math.PI / 2);
+    const p = g.attributes.position as THREE.BufferAttribute, hw = w / 2, hd = d / 2, rl = hw * ridge;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getZ(i);
+      const ex = Math.max(0, Math.abs(x) - rl) / (hw - rl), ez = Math.abs(z) / hd, e = Math.min(1, Math.max(ex, ez));
+      const corner = Math.pow(Math.min(ex, ez) * 0.6 + e * 0.4, 3);
+      p.setY(i, h * Math.pow(1 - e, 1.35) + lift * Math.pow(e, 5) * (0.35 + corner * 1.4));
+    }
+    g.computeVertexNormals();
+    this.hipCache.set(key, g);
+    return g;
+  }
   private snowLip = new THREE.CapsuleGeometry(0.22, 1, 4, 8).scale(1, 1 / 1.44, 1);
   private canopyGeo = mergeGeometries([new THREE.IcosahedronGeometry(1, 1).scale(2.1, 1.7, 2.1).translate(0, 3.2, 0), new THREE.IcosahedronGeometry(1, 1).scale(1.4, 1.2, 1.4).translate(0.3, 4.3, -0.25)])!;
   private archGeo = new THREE.CylinderGeometry(1, 1, 1, 16, 1, false, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI);
@@ -481,8 +501,9 @@ export class Renderer {
   private cactusMat = new THREE.MeshToonMaterial({ color: 0x4f9a52 });
   private cactusMat2 = new THREE.MeshToonMaterial({ color: 0x5aa85a });
   private prismR = (() => { const sh = new THREE.Shape(); sh.moveTo(-0.5, 0); sh.lineTo(0.5, 0); sh.lineTo(0.5, 1); sh.closePath(); const g = new THREE.ExtrudeGeometry(sh, { depth: 1, bevelEnabled: false }); g.translate(0, 0, -0.5); g.rotateY(Math.PI / 2); return g; })();
-  private houseExtras: { x: number; z: number; sx: number; sz: number; mat: THREE.Material }[] = [];
+  private houseExtras: { x: number; z: number; sx: number; sz: number; mat: THREE.Material; y?: number; sy?: number }[] = [];
   private propAnims: ((t: number, dt: number) => void)[] = [];
+  private propRoofs: { mesh: THREE.Object3D; x: number; y: number; w: number; h: number }[] = [];
   // Wetter je Biom (Schnee, Blüten) und Fußspuren im Schnee
   private weather: { pts: THREE.Points; mat: THREE.PointsMaterial; vel: Float32Array; kind: string; a: number } | null = null;
   private steps: { mesh: THREE.InstancedMesh; age: Float32Array; next: number; last: Map<number, { x: number; y: number; side: number }> } | null = null;
@@ -953,7 +974,8 @@ export class Renderer {
     this.propAnims = [];
     const vcToon = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: this.gradient });
     this.perRound.push(vcToon);
-    buildProps(game.map, { world, vcToon, toon: (c) => this.boxMat(c), water: this.waterMat, anims: this.propAnims, dispose: this.perRound as (THREE.BufferGeometry | THREE.Material)[] });
+    this.propRoofs = [];
+    buildProps(game.map, { world, vcToon, roofs: this.propRoofs, toon: (c) => this.boxMat(c), water: this.waterMat, anims: this.propAnims, dispose: this.perRound as (THREE.BufferGeometry | THREE.Material)[] });
     {
       const N = 700, pos = new Float32Array(N * 3), vel = new Float32Array(N);
       for (let i = 0; i < N; i++) { pos[i * 3] = (Math.random() - 0.5) * 80; pos[i * 3 + 1] = Math.random() * 30; pos[i * 3 + 2] = (Math.random() - 0.5) * 80; vel[i] = 0.6 + Math.random() * 0.8; }
@@ -1003,6 +1025,8 @@ export class Renderer {
       barn: { walls: [0xb8322a, 0xa62d26], roofs: [0x4a4f58], trim: 0xf4f0e6 },
       factory: { walls: [0xb9bcc2, 0xa8adb5], roofs: [0x6b7a8a, 0x5b6b7a], trim: 0x4a505c },
       beach: { walls: [0xfde7c8, 0xd8f0f0, 0xfff2e0], roofs: [0x3dc6c6, 0xff8a6e, 0xf2c94c] },
+      temple: { walls: [0xf8f1e2], roofs: [0x353a42], trim: 0x4a2e1e },
+      pagoda: { walls: [0xc23b2b], roofs: [0x353a42], trim: 0x4a2e1e },
     };
     game.houses.forEach((h, i) => {
       const s = h.s * S, st = h.style ?? 'normal', pal = STY[st] ?? STY.normal;
@@ -1018,14 +1042,61 @@ export class Renderer {
       const roof = new THREE.Group();
       const mats: THREE.Material[] = [trimMat, roofMat, chimMat];
       add(this.g.box, trimMat, 0, WALL_H + 0.12, 0, s + 0.6, 0.24, s + 0.6, roof);
+      const jpLike = st === 'jp' || st === 'temple' || st === 'pagoda';
+      if (jpLike) { roofMat.map = this.tileTex; roofMat.needsUpdate = true; roofMat.side = THREE.DoubleSide; }
       if (st === 'jp') {
-        // geschwungenes Walmdach mit hochgezogenen Ecken, kleiner Aufsatz oben
-        // unterer Dachkranz weit ausladend, darüber ein steiles Walmdach
-        add(this.cone4, roofMat, 0, WALL_H + 0.24 + 0.7, 0, (s + 2.4) * 0.72, 1.4, (s + 2.4) * 0.72, roof).rotation.y = Math.PI / 4;
-        add(this.g.box, upperWall, 0, WALL_H + 1.2, 0, s * 0.62, 1.0, s * 0.62, roof);
-        add(this.cone4, roofMat, 0, WALL_H + 1.7 + 1.5, 0, (s * 0.62 + 1.4) * 0.72, 3.0, (s * 0.62 + 1.4) * 0.72, roof).rotation.y = Math.PI / 4;
-        for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(this.cone4, roofMat, sx * (s / 2 + 0.9), WALL_H + 0.55, sz * (s / 2 + 0.9), 0.3, 0.8, 0.3, roof);
-        add(this.g.box, trimMat, 0, WALL_H + 4.6, 0, 0.6, 0.3, 0.6, roof);
+        // Irimoya: geschwungenes Ziegeldach mit hochgezogenen Ecken, kleine Giebel, First mit Endstücken
+        const rh = s * 0.42;
+        add(this.curvedHip(s + 3, s + 3, rh, s * 0.09, 0.3), roofMat, 0, WALL_H + 0.2, 0, 1, 1, 1, roof);
+        const gw = s * 0.34, gy = WALL_H + 0.2 + rh * 0.55;
+        for (const sx of [-1, 1]) add(this.gableTri, trimMat, sx * (s * 0.15 + 0.6), gy, 0, gw, rh * 0.32, 1, roof).rotation.y = Math.PI / 2;
+        add(this.g.box, this.boxMat(0x2b2f36), 0, WALL_H + 0.2 + rh + 0.05, 0, s * 0.32, 0.35, 0.55, roof);
+        for (const sx of [-1, 1]) add(this.g.box, this.boxMat(0x2b2f36), sx * s * 0.16, WALL_H + 0.2 + rh + 0.35, 0, 0.4, 0.8, 0.7, roof);
+      } else if (st === 'temple') {
+        // großer Tempel: zwei Dachebenen, rotes Gebälk, goldener First mit Endfiguren, goldene Spitzen an den Ecken
+        const red = this.boxMat(0xc8382a), gold = this.boxMat(0xffc93c), dark = this.boxMat(0x2b2f36);
+        add(this.g.box, red, 0, WALL_H + 0.05, 0, s + 0.5, 0.4, s + 0.5, roof);
+        const L1 = s + 5, lift1 = 1.3;
+        add(this.curvedHip(L1, L1, 2.2, lift1, 0.55), roofMat, 0, WALL_H + 0.24, 0, 1, 1, 1, roof);
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(this.g.blob, gold, sx * L1 / 2, WALL_H + 0.24 + lift1 * 1.75 + 0.1, sz * L1 / 2, 0.22, 0.22, 0.22, roof);
+        const w2 = s * 0.66, b2 = WALL_H + 1.5;
+        add(this.g.box, upperWall, 0, b2 + 0.9, 0, w2, 1.8, w2, roof);
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(this.g.box, red, sx * w2 / 2, b2 + 0.9, sz * w2 / 2, 0.4, 1.85, 0.4, roof);
+        for (const t of [-w2 / 4, w2 / 4]) for (const sd of [-1, 1]) { add(this.g.box, red, t, b2 + 0.9, sd * w2 / 2, 0.25, 1.8, 0.1, roof); add(this.g.box, red, sd * w2 / 2, b2 + 0.9, t, 0.1, 1.8, 0.25, roof); }
+        add(this.g.box, red, 0, b2 + 1.85, 0, w2 + 0.3, 0.3, w2 + 0.3, roof);
+        const L2 = w2 + 5.5, rh2 = 6.5, lift2 = 2.0, y2 = b2 + 1.9;
+        add(this.curvedHip(L2, L2, rh2, lift2, 0.3), roofMat, 0, y2, 0, 1, 1, 1, roof);
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(this.g.blob, gold, sx * L2 / 2, y2 + lift2 * 1.75 + 0.15, sz * L2 / 2, 0.3, 0.3, 0.3, roof);
+        for (const sx of [-1, 1]) add(this.gableTri, trimMat, sx * (L2 * 0.15 + 0.7), y2 + rh2 * 0.55, 0, L2 * 0.34, rh2 * 0.32, 1, roof).rotation.y = Math.PI / 2;
+        for (const sx of [-1, 1]) add(this.g.circle, gold, sx * (L2 * 0.15 + 0.75), y2 + rh2 * 0.68, 0, 0.45, 0.45, 1, roof).rotation.y = sx * Math.PI / 2;
+        add(this.g.box, gold, 0, y2 + rh2 + 0.08, 0, L2 * 0.32, 0.4, 0.6, roof);
+        for (const sx of [-1, 1]) { add(this.cone4, gold, sx * L2 * 0.16, y2 + rh2 + 0.9, 0, 0.45, 1.4, 0.45, roof); add(this.g.box, dark, sx * L2 * 0.16, y2 + rh2 + 0.25, 0, 0.6, 0.3, 0.8, roof); }
+        mats.push(upperWall);
+      } else if (st === 'pagoda') {
+        // Pagode: Erdgeschoss begehbar, darüber drei Stockwerke mit geschwungenen Dächern, Geländer, goldene Spitze, Glöckchen
+        const red = this.boxMat(0xc23b2b), white = this.boxMat(0xf6ead2), gold = this.boxMat(0xffc93c);
+        let y = WALL_H + 0.2, w = s;
+        add(this.curvedHip(w + 3.4, w + 3.4, 1.7, 0.9, 0.45), roofMat, 0, y, 0, 1, 1, 1, roof);
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(this.cone4, gold, sx * (w + 3.4) / 2, y + 0.9 * 1.75 - 0.25, sz * (w + 3.4) / 2, 0.16, 0.4, 0.16, roof);
+        y += 1.1;
+        for (let k = 0; k < 3; k++) {
+          w = s * (0.74 - k * 0.13);
+          add(this.g.box, upperWall, 0, y + 1.1, 0, w, 2.2, w, roof);
+          add(this.g.box, white, 0, y + 1.75, 0, w + 0.04, 0.5, w + 0.04, roof);
+          // Balkon mit Geländer
+          add(this.g.box, trimMat, 0, y + 0.08, 0, w + 1.6, 0.16, w + 1.6, roof);
+          for (const sd of [-1, 1]) { add(this.g.box, red, 0, y + 0.55, sd * (w / 2 + 0.75), w + 1.6, 0.1, 0.1, roof); add(this.g.box, red, sd * (w / 2 + 0.75), y + 0.55, 0, 0.1, 0.1, w + 1.6, roof); }
+          for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(this.g.box, red, sx * (w / 2 + 0.75), y + 0.3, sz * (w / 2 + 0.75), 0.14, 0.6, 0.14, roof);
+          const L = w + 3, lift = 0.8;
+          add(this.curvedHip(L, L, 1.5, lift, 0.45), roofMat, 0, y + 2.2, 0, 1, 1, 1, roof);
+          for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(this.cone4, gold, sx * L / 2, y + 2.2 + lift * 1.75 - 0.25, sz * L / 2, 0.16, 0.4, 0.16, roof);
+          y += 3.0;
+        }
+        // goldene Spitze mit Ringen
+        add(this.g.box, gold, 0, y + 0.1, 0, 0.9, 0.3, 0.9, roof);
+        const sp = add(this.g.box, gold, 0, y + 1.9, 0, 0.16, 3.6, 0.16, roof); sp.castShadow = true;
+        for (let k = 0; k < 6; k++) add(this.g.blob, gold, 0, y + 0.7 + k * 0.45, 0, 0.32 - k * 0.03, 0.08, 0.32 - k * 0.03, roof);
+        add(this.g.blob, gold, 0, y + 3.8, 0, 0.25, 0.32, 0.25, roof);
         mats.push(upperWall);
       } else if (st === 'west') {
         // flaches Dach, hohe Holzfassade über der Tür (Westernstil)
@@ -1098,6 +1169,15 @@ export class Renderer {
       roof.position.set(h.x * S, 0, h.y * S);
       world.add(roof);
       this.houses.push({ roof, roofMats: mats, wallMat, fade: 1 });
+      // japanische Häuser: dunkle Holzbalken an Ecken und Wänden
+      if (jpLike) {
+        const bm = st === 'temple' || st === 'pagoda' ? this.boxMat(0xc8382a) : trimMat;
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) this.houseExtras.push({ x: h.x * S + sx * s / 2, z: h.y * S + sz * s / 2, sx: 0.4, sz: 0.4, mat: bm, y: WALL_H / 2, sy: WALL_H + 0.06 });
+        for (const t of [-s / 4, s / 4]) for (const sd of [-1, 1]) {
+          this.houseExtras.push({ x: h.x * S + t, z: h.y * S + sd * (s / 2 + 0.02), sx: 0.24, sz: 0.1, mat: bm, y: WALL_H / 2, sy: WALL_H });
+          this.houseExtras.push({ x: h.x * S + sd * (s / 2 + 0.02), z: h.y * S + t, sx: 0.1, sz: 0.24, mat: bm, y: WALL_H / 2, sy: WALL_H });
+        }
+      }
       // Vordach über jeder Tür (dezent)
       for (const d of h.doors) {
         const along = Math.abs(d.nx) < 0.5;
@@ -1176,7 +1256,7 @@ export class Renderer {
       list.push(g);
       staticParts.set(mat, list);
     };
-    for (const e of this.houseExtras) sadd(this.g.box, e.mat, e.x, WALL_H - 0.12, e.z, e.sx, 0.12, e.sz);
+    for (const e of this.houseExtras) sadd(this.g.box, e.mat, e.x, e.y ?? WALL_H - 0.12, e.z, e.sx, e.sy ?? 0.12, e.sz);
     // Baumart je Biom; am Rand der Biome weich gemischt
     let ts = 7;
     const trnd = () => ((ts = (ts * 1664525 + 1013904223) >>> 0) / 4294967296);
@@ -1399,7 +1479,20 @@ export class Renderer {
       grp.position.set(b.x * S, 0, b.y * S);
       grp.rotation.y = -(b.angle + Math.PI / 2);
       const L = (game.map.river.width + 150) * S, Wd = 6.2, st = b.style ?? 'wood';
-      if (st === 'stone') {
+      if (st === 'road') {
+        // Straßenbrücke: Asphaltdeck mit Bordstein und Mittelstreifen, Betonbrüstung mit Metallgeländer
+        const asp = this.boxMat(0x7f8794), curb = this.boxMat(0x9ba3ae), conc = this.boxMat(0xc4c8ce), rail = this.boxMat(0x8d95a3);
+        add(this.g.box, conc, 0, -0.35, 0, L + 0.4, 0.7, Wd + 1.4, grp);
+        add(this.g.box, asp, 0, 0.03, 0, L + 0.4, 0.06, Wd, grp);
+        for (const side of [Wd / 2 + 0.35, -Wd / 2 - 0.35]) {
+          add(this.g.box, curb, 0, 0.08, side, L + 0.4, 0.16, 0.7, grp);
+          add(this.g.box, conc, 0, 0.45, side + Math.sign(side) * 0.3, L + 0.4, 0.6, 0.25, grp);
+          add(this.g.box, rail, 0, 1.0, side + Math.sign(side) * 0.3, L + 0.4, 0.08, 0.1, grp);
+          for (let k = 0; k <= 8; k++) add(this.g.box, rail, -L / 2 - 0.2 + k * (L + 0.4) / 8, 0.85, side + Math.sign(side) * 0.3, 0.08, 0.35, 0.08, grp);
+        }
+        for (let x = -L / 2 + 1; x < L / 2 - 1; x += 2.2) add(this.g.box, this.m.white, x + 0.55, 0.065, 0, 1.1, 0.01, 0.35, grp);
+        for (const ex of [-L / 2 + 1.5, L / 2 - 1.5]) for (const side of [1, -1]) add(this.g.box, conc, ex, -1.2, side * (Wd / 2 - 0.5), 1.0, 2.4, 1.0, grp);
+      } else if (st === 'stone') {
         // Steinbrücke mit Brüstung und Bogen
         const sm = this.boxMat(0xb8b2a6), sd = this.boxMat(0x948e82);
         add(this.g.box, sm, 0, -0.04, 0, L, 0.3, Wd, grp);
@@ -1966,6 +2059,8 @@ export class Renderer {
     this.plane.visible = false;
 
     for (const f of this.propAnims) f(this.time, dt);
+    // offene Container: Dach weg, wenn der Spieler drin steht
+    for (const r of this.propRoofs) r.mesh.visible = !(p.alive && p.phase === 'ground' && Math.abs(p.x - r.x) < r.w / 2 && Math.abs(p.y - r.y) < r.h / 2);
     this.updateBiomeFx(game, dt);
     this.updateCamera(game, dt);
     this.updateSun();

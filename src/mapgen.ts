@@ -15,14 +15,14 @@ export interface Obs {
 export type LootKind = 'ammo' | 'ammo6' | 'armor' | 'armor25' | 'medkit' | 'bigmed' | WeaponLoot;
 export interface LootSpawn { x: number; y: number; kind: LootKind }
 export interface Door { x: number; y: number; nx: number; ny: number }
-export type HouseStyle = 'normal' | 'snow' | 'west' | 'jp' | 'log' | 'barn' | 'factory' | 'shop' | 'hall' | 'beach';
+export type HouseStyle = 'normal' | 'snow' | 'west' | 'jp' | 'log' | 'barn' | 'factory' | 'shop' | 'hall' | 'beach' | 'temple' | 'pagoda';
 export interface House { x: number; y: number; s: number; doors: Door[]; style?: HouseStyle; garden?: boolean }
 export interface Area { x: number; y: number; r: number }
 export interface Field { x: number; y: number; w: number; h: number }
 /** Deko-Objekt: k = Art, a = Drehung, s = Größe, c = Farbe */
 export interface Prop { k: string; x: number; y: number; a?: number; s?: number; c?: number; h?: number }
 export interface Road { pts: { x: number; y: number }[]; w: number; dirt?: boolean }
-export interface Bridge { x: number; y: number; angle: number; style?: 'wood' | 'stone' | 'rope' }
+export interface Bridge { x: number; y: number; angle: number; style?: 'wood' | 'stone' | 'rope' | 'road' }
 export interface MapData {
   seed: number;
   obstacles: Obs[];
@@ -328,8 +328,9 @@ function buildLayout() {
   // Brücken dort, wo Straßen (auch Erdwege) den Fluss kreuzen
   for (const sp of samples) {
     if (!isMainLand(sp.x, sp.y, 300)) continue;
-    const hit = roadSamples.some((q) => Math.hypot(q.x - sp.x, q.y - sp.y) < 40);
-    if (hit && bridges.every((b) => Math.hypot(b.x - sp.x, b.y - sp.y) > 700)) bridges.push({ x: sp.x, y: sp.y, angle: sp.a, style: styleAt(sp.x, sp.y) });
+    const hit = roadSamples.find((q) => Math.hypot(q.x - sp.x, q.y - sp.y) < 40);
+    // Asphaltstraße: Brücke mit Asphaltdeck; Erdweg: Holz- oder Steinbrücke
+    if (hit && bridges.every((b) => Math.hypot(b.x - sp.x, b.y - sp.y) > 700)) bridges.push({ x: sp.x, y: sp.y, angle: sp.a, style: hit.dirt ? styleAt(sp.x, sp.y) : 'road' });
   }
   // zusätzliche Fußgängerbrücken, damit man nie weit laufen muss (eine davon als Hängebrücke)
   {
@@ -344,6 +345,27 @@ function buildLayout() {
       bridges.push({ x: sp.x, y: sp.y, angle: sp.a, style: st });
     }
   }
+  // Straßen laufen gerade über die Brücke: vor und hinter der Brücke einen Punkt auf der Brückenachse einfügen
+  for (const b of bridges) {
+    const ax = -Math.sin(b.angle), ay = Math.cos(b.angle), half = (RIVER_W + 150) / 2 + 90;
+    for (const rd of roads) {
+      for (let i = 0; i < rd.pts.length - 1; i++) {
+        const a0 = rd.pts[i], a1 = rd.pts[i + 1];
+        if (segDist(b.x, b.y, a0, a1) > 60) continue;
+        const pA = { x: b.x - ax * half, y: b.y - ay * half }, pB = { x: b.x + ax * half, y: b.y + ay * half };
+        const first = Math.hypot(pA.x - a0.x, pA.y - a0.y) < Math.hypot(pB.x - a0.x, pB.y - a0.y) ? [pA, pB] : [pB, pA];
+        // Punkte, die zu nah an den neuen liegen, fallen weg (keine Knicke)
+        const keep = (q: P2) => Math.hypot(q.x - b.x, q.y - b.y) > half + 120;
+        const before = rd.pts.slice(0, i + 1).filter((q, k) => k === 0 || keep(q));
+        const after = rd.pts.slice(i + 1).filter((q, k, arr) => k === arr.length - 1 || keep(q));
+        rd.pts = [...before, ...first, ...after];
+        break;
+      }
+    }
+  }
+  roadSamples.length = 0;
+  roads.forEach(sampleRoad);
+  for (let i = 0; i < 140; i++) { const a = i / 140 * Math.PI * 2; roadSamples.push({ x: C.x + Math.cos(a) * RING_R, y: C.y + Math.sin(a) * RING_R, w: ring.w, dirt: false }); }
   for (const sp of samples) {
     if (bridges.some((b) => Math.hypot(b.x - sp.x, b.y - sp.y) < RIVER_W / 2 + 64)) continue;
     obstacles.push({ kind: 'water', x: sp.x, y: sp.y, r: RIVER_W / 2, w: RIVER_W, h: RIVER_W });
@@ -373,7 +395,7 @@ function buildLayout() {
   for (const p of PIERS) for (let t = 0; t <= 1; t += 0.1) blocks.push({ x: p.x1 + (p.x2 - p.x1) * t, y: p.y1 + (p.y2 - p.y1) * t, r: p.w });
 
   // ---------- Teiche ----------
-  const pondDefs: [number, number, number, 'ice' | 'koi' | ''][] = [[960, 300, 70, 'ice'], [2010, 1760, 70, 'koi'], [1500, 760, 52, ''], [760, 1700, 50, '']];
+  const pondDefs: [number, number, number, 'ice' | 'koi' | ''][] = [[960, 300, 70, 'ice'], [1500, 760, 52, ''], [760, 1700, 50, '']];
   for (const [x, y, rr, t] of pondDefs) {
     const q = P(x, y), rad = rr * K;
     if (!fits(q.x, q.y, rad + 40, 40)) continue;
@@ -406,7 +428,7 @@ function buildLayout() {
     if (g === 'beach') return 'beach';
     return 'normal';
   };
-  const addHouse = (p: P2, s: number, fenced: boolean, style?: HouseStyle, gold = false, allDoors = false) => {
+  const addHouse = (p: P2, s: number, fenced: boolean, style?: HouseStyle, gold = false, allDoors = false, fixedDoors?: number[]) => {
     const house: House = { x: p.x, y: p.y, s, doors: [], style: style ?? styleFor(p.x, p.y), garden: fenced };
     houses.push(house);
     const t = 22, h = s / 2, door = 86;
@@ -421,7 +443,7 @@ function buildLayout() {
       add(fixed, a, mid - door / 2);
       add(fixed, mid + door / 2, b);
     };
-    const isDoor = (side: number) => allDoors || side === doorA || side === doorB;
+    const isDoor = (side: number) => allDoors || (fixedDoors ? fixedDoors.includes(side) : side === doorA || side === doorB);
     const sideInfo = [
       { x: p.x, y: p.y - h, nx: 0, ny: -1 },
       { x: p.x, y: p.y + h, nx: 0, ny: 1 },
@@ -512,10 +534,12 @@ function buildLayout() {
     // Rathaus mit Uhrturm im Norden des Platzes, goldene Truhe drinnen
     const hall = { x: C.x, y: C.y - PLAZA_R - 330 };
     blocks.push({ x: hall.x, y: hall.y, r: 310 });
-    addHouse(hall, 440, false, 'hall', true);
+    // zwei Eingänge: zum Platz (Süden) und hinten (Norden)
+    addHouse(hall, 440, false, 'hall', true, false, [0, 1]);
     prop('clocktower', hall.x, hall.y, { s: 440 });
     // Läden direkt am Platz: Markise über der Tür, Tische mit Sonnenschirmen davor
     const shopRing = PLAZA_R + 320;
+    let cafeDone = false;
     for (const a of [0.47, 1.1, 2.04, 2.67, 3.61, 4.24, 5.18, 5.81]) {
       const x = C.x + Math.cos(a) * shopRing, y = C.y + Math.sin(a) * shopRing, s = 250 + Math.floor(r() * 40);
       if (!fits(x, y, s * 0.72, 20)) continue;
@@ -524,9 +548,18 @@ function buildLayout() {
       // Tür zur Platzseite drehen: die Tür, die am nächsten am Platz liegt
       const d = [...hs.doors].sort((u, v) => Math.hypot(u.x - C.x, u.y - C.y) - Math.hypot(v.x - C.x, v.y - C.y))[0];
       if (d) {
-        prop('awning', d.x, d.y, { a: Math.atan2(d.ny, d.nx), c: [0xe2574c, 0x3d8cf0, 0x43c463, 0xf2b233][Math.floor(r() * 4)] });
-        const tx = d.x + d.nx * 120 + d.ny * 70, ty = d.y + d.ny * 120 - d.nx * 70;
-        if (Math.hypot(tx - C.x, ty - C.y) > FOUNTAIN_R + 90) prop('cafetable', tx, ty, { a: r() * 6, c: [0xffffff, 0xff8a6e, 0x7fc8ff][Math.floor(r() * 3)] });
+        const ang = Math.atan2(d.ny, d.nx);
+        if (!cafeDone) {
+          // Café: breite Markise, Schild, Terrasse mit Holzboden, Tischgruppen mit Stühlen und Schirmen, Pflanzkübel
+          cafeDone = true;
+          prop('awning', d.x, d.y, { a: ang, c: 0x2f7a55, s: 1.6 });
+          prop('cafesign', d.x, d.y, { a: ang });
+          prop('cafedeck', d.x + d.nx * 170, d.y + d.ny * 170, { a: ang });
+          const px = -d.ny, py = d.nx;
+          for (const [f, l] of [[110, -120], [110, 0], [110, 120], [230, -65], [230, 65]]) prop('cafetable', d.x + d.nx * f + px * l, d.y + d.ny * f + py * l, { a: ang, c: [0xffffff, 0x2f7a55][(f + l) % 2 === 0 ? 0 : 1] });
+          for (const l of [-185, 185]) for (const f of [80, 170, 260]) prop('planter', d.x + d.nx * f + px * l, d.y + d.ny * f + py * l, { a: ang });
+          prop('chalkboard', d.x + d.nx * 50 + px * 70, d.y + d.ny * 50 + py * 70, { a: ang });
+        } else prop('awning', d.x, d.y, { a: ang, c: [0xe2574c, 0x3d8cf0, 0x43c463, 0xf2b233][Math.floor(r() * 4)] });
       }
     }
     let made = 0;
@@ -544,6 +577,30 @@ function buildLayout() {
     for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; prop(i % 2 ? 'bench' : 'lamp', C.x + Math.cos(a) * (PLAZA_R + 10), C.y + Math.sin(a) * (PLAZA_R + 10), { a: a + Math.PI / 2 }); }
   }
 
+  // ---------- Strommasten: von der Stadt entlang der Hauptstraßen zu den großen Orten, durchgehend verbunden ----------
+  for (const idx of [1, 4, 5, 6]) {
+    const rd = roads[idx], line: P2[] = [];
+    const segs: { a: P2; ux: number; uy: number; L: number; s0: number }[] = [];
+    let total = 0;
+    for (let i = 0; i < rd.pts.length - 1; i++) { const a = rd.pts[i], b = rd.pts[i + 1], L = Math.hypot(b.x - a.x, b.y - a.y); segs.push({ a, ux: (b.x - a.x) / L, uy: (b.y - a.y) / L, L, s0: total }); total += L; }
+    const at = (d: number) => { const sg = segs.find((q) => d <= q.s0 + q.L) ?? segs[segs.length - 1]; const t = d - sg.s0; return { x: sg.a.x + sg.ux * t, y: sg.a.y + sg.uy * t, ux: sg.ux, uy: sg.uy }; };
+    for (let d = 160; d < total - 100; d += 380) {
+      let ok: P2 | null = null;
+      for (const dt of [0, 60, -60, 120, -120, 180]) {
+        const q = at(Math.max(0, Math.min(total, d + dt)));
+        for (const off of [rd.w / 2 + 70, rd.w / 2 + 110]) {
+          const x = q.x - q.uy * off, y = q.y + q.ux * off;
+          if (fits(x, y, 16, 6)) { ok = { x, y }; break; }
+        }
+        if (ok) break;
+      }
+      if (ok) { line.push(ok); blocks.push({ x: ok.x, y: ok.y, r: 30 }); }
+    }
+    for (let i = 0; i < line.length; i++) {
+      const nx = line[i + 1];
+      prop('pole', line[i].x, line[i].y, { a: nx ? Math.atan2(nx.y - line[i].y, nx.x - line[i].x) : Math.atan2(line[i].y - line[i - 1].y, line[i].x - line[i - 1].x), h: nx ? 1 : 0 });
+    }
+  }
   // ---------- Wasserfall an der Flussquelle (Misty Falls), Platz früh reservieren ----------
   {
     const si = samples.findIndex((sp) => isMainLand(sp.x, sp.y, 260));
@@ -578,6 +635,18 @@ function buildLayout() {
   const CC = [0xe2574c, 0x3d8cf0, 0xf2b233, 0x43c463, 0x9b6bff, 0xff8a2e];
   const near = (p: P2, spread: number, rad: number, pad = 20, tries = 40) => placeNear(p.x, p.y, spread, rad, pad, tries);
   /** Wahrzeichen nah am Ort */
+  /** Container: einstöckige stehen zur Hälfte offen (begehbar, Loot drin) */
+  const container = (x: number, y: number, lv: number) => {
+    const c = CC[Math.floor(r() * CC.length)];
+    if (lv === 1 && r() < 0.5) {
+      for (const sd of [-1, 1]) obstacles.push({ kind: 'box', x, y: y + sd * 28, w: 160, h: 8, r: 0, hide: true });
+      prop('container', x, y, { a: 0, c, h: 1, s: 2 });
+      if (loot.every((l) => (l.x - x) ** 2 + (l.y - y) ** 2 > LOOT_GAP * LOOT_GAP)) loot.push({ x, y });
+    } else {
+      obstacles.push({ kind: 'box', x, y, w: 160, h: 64, r: 0, hide: true });
+      prop('container', x, y, { a: 0, c, h: lv, s: 1 });
+    }
+  };
   const landmark = (p: P2, k: string, w: number, h: number, spread = 260, o: Partial<Prop> = {}) => {
     const q = near(p, spread, Math.max(w, h) * 0.6, 55, 80);
     if (!q) return null;
@@ -589,22 +658,21 @@ function buildLayout() {
   {
     const sw = poi('Steel Works');
     plazas.push({ x: sw.x, y: sw.y, r: 700 });
-    for (let i = 0; i < 3; i++) landmark(sw, 'chimney', 80, 80, 600);
-    for (let i = 0; i < 3; i++) landmark(sw, 'silo', 110, 110, 650, { c: [0xd8dde3, 0xb9c1ca][i % 2] });
     // Containerhof mit Kran
     const yard = near(sw, 900, 400, 10, 300);
     if (yard) {
-      blocks.push({ x: yard.x, y: yard.y, r: 490 });
+      blocks.push({ x: yard.x, y: yard.y, r: 560 });
       for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) {
         if (r() < 0.25) continue;
         // Gänge zwischen den Containern sind breit genug zum Durchlaufen (mind. 80)
         const x = yard.x - 360 + j * 240, y = yard.y - 150 + i * 150, lv = r() < 0.35 ? 2 : 1;
-        obstacles.push({ kind: 'box', x, y, w: 160, h: 64, r: 0, hide: true });
-        prop('container', x, y, { a: 0, c: CC[Math.floor(r() * CC.length)], h: lv, s: 1 });
+        container(x, y, lv);
       }
       prop('crane', yard.x, yard.y, { s: 1 });
       for (const sx of [-1, 1]) for (const sy of [-1, 1]) obstacles.push({ kind: 'box', x: yard.x + sx * 400, y: yard.y + sy * 270, w: 34, h: 34, r: 0, hide: true });
     }
+    for (let i = 0; i < 3; i++) landmark(sw, 'chimney', 80, 80, 600);
+    for (let i = 0; i < 3; i++) landmark(sw, 'silo', 110, 110, 650, { c: [0xd8dde3, 0xb9c1ca][i % 2] });
     const ir = region('industry');
     for (const k of ['pallet', 'pallet', 'drum', 'drum', 'forklift', 'barrier', 'barrier', 'pallet']) landmark(ir, k, k === 'forklift' ? 80 : 50, 50, ir.r * 0.8, { a: r() * 6 });
     for (let i = 0; i < 10; i++) { const q = near(ir, ir.r * 0.8, 30); if (q) prop('oil', q.x, q.y, { a: r() * 6, s: 0.7 + r() * 0.8 }); }
@@ -618,9 +686,8 @@ function buildLayout() {
       const qq = near(ph, 700, 95, 10, 60);
       if (!qq) continue;
       const x = qq.x, y = qq.y;
-      obstacles.push({ kind: 'box', x, y, w: 160, h: 64, r: 0, hide: true });
       blocks.push({ x, y, r: 110 });
-      prop('container', x, y, { a: 0, c: CC[Math.floor(r() * CC.length)], h: 1, s: 1 });
+      container(x, y, 1);
     }
     const p = PIERS[1], q = pierLocal(p, p.x2, p.y2);
     for (let i = 0; i < 3; i++) {
@@ -645,7 +712,36 @@ function buildLayout() {
   {
     const p = poi('Blossom Temple');
     const tq = placeNear(p.x, p.y, 220, 330, 40, 80) ?? placeNear(p.x, p.y, 600, 330, 40, 80);
-    if (tq) { blocks.push({ x: tq.x, y: tq.y, r: 340 }); addHouse(tq, 420, false, 'jp', true, true); }
+    if (tq) {
+      blocks.push({ x: tq.x, y: tq.y, r: 400 });
+      const th = addHouse(tq, 420, false, 'temple', true, true);
+      // rote Säulen rund um den Tempel (Veranda), die Mitte jeder Seite bleibt für die Tür frei
+      const d = 210 + 80;
+      for (const t of [-1, -0.62, 0.62, 1]) for (const sd of [-1, 1]) {
+        for (const [x, y] of [[tq.x + t * d, tq.y + sd * d], [tq.x + sd * d, tq.y + t * d]]) {
+          if (props.some((o) => o.k === 'pillar' && Math.hypot(o.x - x, o.y - y) < 10)) continue;
+          prop('pillar', x, y);
+          obstacles.push({ kind: 'box', x, y, w: 26, h: 26, r: 0, hide: true });
+        }
+      }
+      prop('templebase', tq.x, tq.y, { s: 420 });
+      for (const dd of th.doors) prop('hanglantern', dd.x + dd.nx * 40, dd.y + dd.ny * 40, { a: Math.atan2(dd.ny, dd.nx) });
+    }
+  }
+  {
+    const bt = poi('Blossom Temple');
+    // Koi-Teich mit roter Bogenbrücke und Steinlaternen, zwischen Tempel und Pagode
+    {
+      const rad = 230;
+      const q = near(bt, 900, rad + 90, 40, 300);
+      if (q) {
+        blocks.push({ x: q.x, y: q.y, r: rad + 110 });
+        ponds.push({ x: q.x, y: q.y, r: rad, koi: true });
+        obstacles.push({ kind: 'water', x: q.x, y: q.y, r: rad, w: rad * 2, h: rad * 2 });
+        prop('koibridge', q.x, q.y, { s: rad });
+        for (const a of [0.6, 2.2, 3.8, 5.3]) prop('stonelantern', q.x + Math.cos(a) * (rad + 70), q.y + Math.sin(a) * (rad + 70), { a });
+      }
+    }
   }
   village(poi('Blossom Temple'), 4, 260, 320, 520, 0.3);
   village(poi('Port Haven'), 4, 340, 400, 520);
@@ -698,12 +794,16 @@ function buildLayout() {
   // Kirschblüten: Pagode, Torii-Tore entlang der Straße, Bambus, Zen-Garten, Laternen
   {
     const bt = poi('Blossom Temple');
-    landmark(bt, 'pagoda', 190, 190, 520);
+    // Pagode: begehbar (wie ein Haus mit vier Eingängen), oben mehrere Stockwerke
+    { const q = near(bt, 600, 200, 60, 120); if (q) { blocks.push({ x: q.x, y: q.y, r: 200 }); addHouse(q, 260, false, 'pagoda', false, true); } }
     const rd = roads[3];
     for (let i = 1; i <= 4; i++) {
       const t = 0.55 + i * 0.1, a = rd.pts[rd.pts.length - 2], b = rd.pts[rd.pts.length - 1];
       const x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t, ang = Math.atan2(b.y - a.y, b.x - a.x);
       // Pfosten links und rechts neben der Straße (Straße bleibt frei)
+      const posts = [-1, 1].map((sd) => ({ x: x - Math.sin(ang) * sd * 92, y: y + Math.cos(ang) * sd * 92 }));
+      // nicht zu nah an Säulen oder anderen Blöcken
+      if (posts.some((q) => obstacles.some((o) => (o.kind === 'box' || o.kind === 'wall') && Math.abs(o.x - q.x) < o.w / 2 + 70 && Math.abs(o.y - q.y) < o.h / 2 + 70))) continue;
       prop('torii', x, y, { a: ang });
       for (const sd of [-1, 1]) obstacles.push({ kind: 'box', x: x - Math.sin(ang) * sd * 92, y: y + Math.cos(ang) * sd * 92, w: 22, h: 22, r: 0, hide: true });
     }
@@ -803,18 +903,20 @@ function buildLayout() {
       }
     }
   }
-  // Strommasten entlang einiger Landstraßen
+  // Straßenlaternen: an der Ringstraße und auf den ersten Metern der Hauptstraßen (sparsam)
   {
-    for (const idx of [4, 5, 6]) {
-      const rd = roads[idx], line: P2[] = [];
-      for (let i = 0; i < rd.pts.length - 1; i++) {
-        const a = rd.pts[i], b = rd.pts[i + 1], L = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / L, uy = (b.y - a.y) / L;
-        for (let t = i === 0 ? 120 : 0; t < L; t += 420) {
-          const x = a.x + ux * t - uy * (rd.w / 2 + 60), y = a.y + uy * t + ux * (rd.w / 2 + 60);
-          if (fits(x, y, 14, 4)) line.push({ x, y });
-        }
+    const n = Math.floor((Math.PI * 2 * RING_R) / 560);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + 0.13, side = i % 2 ? 1 : -1, rr = RING_R + side * (ring.w / 2 + 50);
+      const x = C.x + Math.cos(a) * rr, y = C.y + Math.sin(a) * rr;
+      if (fits(x, y, 16, 4)) { prop('lamp', x, y, { a: a + Math.PI / 2 }); blocks.push({ x, y, r: 24 }); }
+    }
+    for (const rd of roads.slice(0, 7)) {
+      const a0 = rd.pts[0], a1 = rd.pts[1], L = Math.hypot(a1.x - a0.x, a1.y - a0.y), ux = (a1.x - a0.x) / L, uy = (a1.y - a0.y) / L;
+      for (let t = 280; t < Math.min(L, 1500); t += 600) {
+        const x = a0.x + ux * t - uy * (rd.w / 2 + 50), y = a0.y + uy * t + ux * (rd.w / 2 + 50);
+        if (fits(x, y, 16, 4)) { prop('lamp', x, y, { a: Math.atan2(uy, ux) }); blocks.push({ x, y, r: 24 }); }
       }
-      for (let i = 0; i < line.length; i++) prop('pole', line[i].x, line[i].y, { a: i + 1 < line.length ? Math.atan2(line[i + 1].y - line[i].y, line[i + 1].x - line[i].x) : 0, h: i + 1 < line.length ? 1 : 0 });
     }
   }
   // Deckung zwischen den Orten: niedrige Steinmauern und Heuballen (sparsam)

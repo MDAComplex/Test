@@ -84,6 +84,24 @@ function dashes(line: P2[], y: number, dash = 55, gap = 55, w = 7, skip = 110): 
 
 export interface GroundBuild { meshes: THREE.Mesh[]; dispose: THREE.BufferGeometry[] }
 
+/** Linie an den Stellen über dem Fluss auftrennen (dort liegt die Brücke) */
+function splitRiver(line: P2[], map: MapData): P2[][] {
+  const rv = map.river, lim = rv.width / 2 + 10;
+  const wet = (q: P2) => {
+    for (let i = 0; i < rv.pts.length - 1; i++) {
+      const a = rv.pts[i], b = rv.pts[i + 1], vx = b.x - a.x, vy = b.y - a.y, l2 = vx * vx + vy * vy || 1;
+      const t = Math.max(0, Math.min(1, ((q.x - a.x) * vx + (q.y - a.y) * vy) / l2));
+      if (Math.hypot(q.x - a.x - vx * t, q.y - a.y - vy * t) < lim) return true;
+    }
+    return false;
+  };
+  const runs: P2[][] = [];
+  let cur: P2[] = [];
+  for (const q of line) { if (wet(q)) { if (cur.length > 1) runs.push(cur); cur = []; } else cur.push(q); }
+  if (cur.length > 1) runs.push(cur);
+  return runs;
+}
+
 export function buildGround(map: MapData, mat: (c: number, lift: number) => THREE.Material): GroundBuild {
   const layers = new Map<string, { c: number; lift: number; geos: THREE.BufferGeometry[] }>();
   const put = (key: string, c: number, lift: number, g: THREE.BufferGeometry | THREE.BufferGeometry[]) => {
@@ -104,9 +122,10 @@ export function buildGround(map: MapData, mat: (c: number, lift: number) => THRE
   // Erdwege (Rand etwas dunkler)
   for (const rd of map.roads) {
     if (!rd.dirt) continue;
-    const line = smooth(rd.pts, 30);
-    put('dirtEdge', 0xbf9a5e, 4, ribbon(line, rd.w + 14, Y.dirtEdge));
-    put('dirt', 0xd9b67c, 5, ribbon(line, rd.w, Y.dirt));
+    for (const line of splitRiver(smooth(rd.pts, 30), map)) {
+      put('dirtEdge', 0xbf9a5e, 4, ribbon(line, rd.w + 14, Y.dirtEdge));
+      put('dirt', 0xd9b67c, 5, ribbon(line, rd.w, Y.dirt));
+    }
   }
   // Plätze: Stadtplatz mit Pflasterringen, Industrie und Hafen mit Beton
   map.plazas.forEach((p, i) => {
@@ -129,10 +148,11 @@ export function buildGround(map: MapData, mat: (c: number, lift: number) => THRE
   }
   for (const rd of map.roads) {
     if (rd.dirt) continue;
-    const line = smooth(rd.pts, 30);
-    put('curb', 0x9ba3ae, 7, ribbon(line, rd.w + 24, Y.curb));
-    put('road', 0x7f8794, 9, ribbon(line, rd.w, Y.road));
-    put('line', 0xffffff, 10, dashes(line, Y.line));
+    for (const line of splitRiver(smooth(rd.pts, 30), map)) {
+      put('curb', 0x9ba3ae, 7, ribbon(line, rd.w + 24, Y.curb));
+      put('road', 0x7f8794, 9, ribbon(line, rd.w, Y.road));
+      put('line', 0xffffff, 10, dashes(line, Y.line, 55, 55, 7, 60));
+    }
   }
 
   const meshes: THREE.Mesh[] = [], dispose: THREE.BufferGeometry[] = [];

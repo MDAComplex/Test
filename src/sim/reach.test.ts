@@ -106,7 +106,8 @@ describe('Erreichbarkeit der Karte', () => {
       const h = g.map.houses[g.houseAt(c.x, c.y)];
       expect(h).toBeTruthy();
       expect(Math.hypot(h.x - c.x, h.y - c.y)).toBeLessThan(5);
-      if (h.style === 'jp') expect(h.doors.length).toBe(4);
+      if (h.style === 'temple') expect(h.doors.length).toBe(4);
+      if (h.style === 'hall') expect(h.doors.length).toBe(2);
     }
   });
   it('zwischen Containern und anderen Blöcken passt man durch (oder sie stehen dicht an dicht)', () => {
