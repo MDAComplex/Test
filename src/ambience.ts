@@ -260,3 +260,43 @@ export function renderAmbience(kind: AmbKind): { L: Float32Array; R: Float32Arra
 
 /** Lautstärke im Spiel je Atmosphäre (alles leise) */
 export const AMB_GAIN: Record<string, number> = { grove: 0.16, beach: 0.18, forest: 0.18, snow: 0.15, desert: 0.15 };
+
+/** Geräusch-Schleifen für Objekte (mono, nahtlos) */
+export type SpotKind = 'stream' | 'falls' | 'fountain' | 'fire' | 'surf';
+export function renderSpot(kind: SpotKind): Float32Array {
+  const len = 6 * SR, r = rng(kind.length * 31 + 7), n = len + SR;
+  let o: Float32Array;
+  if (kind === 'stream') {
+    // Bach: gurgelndes, mittelhohes Rauschen mit kleinen Blubbern
+    o = noise(n, r, 0.25, 0.05);
+    for (let i = 0; i < n; i++) o[i] *= 0.7 + 0.3 * Math.sin(i / SR * 2.3) * Math.sin(i / SR * 3.7);
+    for (let t = 0; t < n / SR - 0.1; t += 0.05 + r() * 0.15) { const f = 400 + r() * 900, L = 0.04 * SR | 0, s0 = Math.floor(t * SR); for (let i = 0; i < L && s0 + i < n; i++) o[s0 + i] += Math.sin(i / SR * Math.PI * 2 * f * (1 + i / L)) * Math.sin(Math.PI * i / L) * 0.25; }
+  } else if (kind === 'falls') {
+    // Wasserfall: kräftiges, breites Rauschen
+    const lo = noise(n, r, 0.12, 0.002), hi = noise(n, r, 0.6, 0.2);
+    o = new Float32Array(n); for (let i = 0; i < n; i++) o[i] = lo[i] * 1.2 + hi[i] * 0.5;
+  } else if (kind === 'fountain') {
+    // Brunnen: helles Plätschern
+    const hi = noise(n, r, 0.7, 0.3); o = new Float32Array(n);
+    for (let i = 0; i < n; i++) o[i] = hi[i] * (0.6 + 0.4 * Math.abs(Math.sin(i / SR * 9 + Math.sin(i / SR * 2))));
+  } else if (kind === 'surf') {
+    // fernes Meeresrauschen: tief, langsam an- und abschwellend (stört die Musik nicht)
+    o = noise(n, r, 0.03, 0.001);
+    for (let i = 0; i < n; i++) { const t = i / SR; o[i] *= 0.55 + 0.45 * Math.pow(Math.sin(t * Math.PI / 3), 2); }
+  } else {
+    // Lagerfeuer: Knistern und leises Rauschen
+    o = noise(n, r, 0.05, 0.01); for (let i = 0; i < n; i++) o[i] *= 0.4;
+    for (let t = 0; t < n / SR; t += 0.02 + r() * 0.2) { const c = noise(150, r, 0.9, 0.5), s0 = Math.floor(t * SR), a = 0.4 + r() * 0.9; for (let i = 0; i < 150 && s0 + i < n; i++) o[s0 + i] += c[i] * Math.exp(-i / 30) * a; }
+  }
+  // nahtlos: Ende in den Anfang überblenden
+  const out = o.slice(0, len), X = SR;
+  for (let i = 0; i < X; i++) { const k = i / X; out[i] = out[i] * k + o[len + i] * (1 - k); }
+  let mx = 1e-6; for (let i = 0; i < len; i++) mx = Math.max(mx, Math.abs(out[i]));
+  for (let i = 0; i < len; i++) out[i] *= 0.8 / mx;
+  return out;
+}
+/** einzelne Klänge: Tempelglocke, Bambus-Klack */
+export function renderOneShot(kind: 'gong' | 'clack'): Float32Array {
+  if (kind === 'gong') { const o = new Float32Array(8 * SR); for (let i = 0; i < o.length; i++) { const t = i / SR; o[i] = (Math.sin(t * 2 * Math.PI * 73) + Math.sin(t * 2 * Math.PI * 146.7) * 0.5 + Math.sin(t * 2 * Math.PI * 221) * 0.3 + Math.sin(t * 2 * Math.PI * 312) * 0.15) * Math.exp(-t * 0.45) * Math.min(1, i / 400) * 0.5; } return o; }
+  const o = new Float32Array(0.3 * SR); for (let i = 0; i < o.length; i++) { const t = i / SR; o[i] = (Math.sin(t * 2 * Math.PI * 900) * 0.6 + Math.sin(t * 2 * Math.PI * 1430) * 0.4) * Math.exp(-t * 35) * 0.8; } return o;
+}

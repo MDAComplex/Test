@@ -1,5 +1,5 @@
 import { WeaponId } from './weapons';
-import { renderAmbience, SR as AMB_SR, AmbKind } from './ambience';
+import { renderAmbience, renderSpot, renderOneShot, SR as AMB_SR, AmbKind, SpotKind } from './ambience';
 
 /** Kleine Soundeffekte, komplett per Web Audio erzeugt (keine Audiodateien). */
 export class Sfx {
@@ -227,15 +227,16 @@ export class Sfx {
   private ambBufs = new Map<string, AudioBuffer>();
   private ambNodes = new Map<string, { src: AudioBufferSourceNode; g: GainNode }>();
   private ambQueued = false;
-  /** Biom -> Klang und Lautstärke (Stadt, Farm, Industrie: still) */
-  static readonly AMB: Record<string, { kind: AmbKind; gain: number }> = {
-    forest: { kind: 'forest', gain: 0.22 }, grove: { kind: 'grove5', gain: 0.16 }, beach: { kind: 'beach', gain: 0.2 }, snow: { kind: 'snow3', gain: 0.12 }, desert: { kind: 'desert3', gain: 0.15 },
-  };
+  /** Klang -> Lautstärke (alles leise) */
+  static readonly AMB_GAIN: Partial<Record<AmbKind, number>> = { forest: 0.22, beach: 0.2, snow3: 0.12, desert3: 0.15, desert: 0.14, grove5: 0.16, grove6: 0.15, grove8: 0.17 };
+  private ambWant: AmbKind | null = null;
+  private ambSince = 0;
+  private ambCur: AmbKind | null = null;
   /** Klänge im Hintergrund nacheinander berechnen (kein Ruckeln) */
   prepareAmbience() {
     if (this.ambQueued || !this.ctx) return;
     this.ambQueued = true;
-    const list = Object.values(Sfx.AMB).map((a) => a.kind);
+    const list = Object.keys(Sfx.AMB_GAIN) as AmbKind[];
     const next = () => {
       const k = list.shift();
       if (!k || !this.ctx) return;
@@ -246,27 +247,71 @@ export class Sfx {
     };
     setTimeout(next, 1500);
   }
-  /** aktuelles Biom des Spielers (oder null) */
-  ambience(region: string | null) {
+  /** gewünschter Klang an der Spielerposition (oder null): wechselt erst nach kurzer Zeit, langsam übergeblendet */
+  ambience(want: AmbKind | null) {
     if (!this.ctx || !this.master) return;
     this.prepareAmbience();
-    const want = region && this.enabled ? Sfx.AMB[region] : undefined;
-    const t = this.ctx.currentTime;
+    if (!this.enabled) want = null;
+    const now = this.ctx.currentTime;
+    if (want !== this.ambWant) { this.ambWant = want; this.ambSince = now; }
+    // erst wechseln, wenn man ~1,5 s im neuen Bereich ist (kein Hin und Her an Grenzen), Stille sofort beim Menü
+    const target = now - this.ambSince > 1.5 || want === null && !this.ambCur ? this.ambWant : this.ambCur;
+    if (target && !this.ambBufs.has(target)) return;
+    if (target === this.ambCur && (!target || this.ambNodes.has(target))) return;
+    this.ambCur = target;
     for (const [k, n] of this.ambNodes) {
-      if (want && want.kind === k) continue;
-      n.g.gain.setTargetAtTime(0, t, 1.2);
+      if (k === target) continue;
+      n.g.gain.setTargetAtTime(0, now, 1.0);
       this.ambNodes.delete(k);
-      setTimeout(() => { try { n.src.stop(); } catch { /* schon gestoppt */ } n.g.disconnect(); }, 6000);
+      setTimeout(() => { try { n.src.stop(); } catch { /* schon gestoppt */ } n.g.disconnect(); }, 7000);
     }
-    if (want && !this.ambNodes.has(want.kind)) {
-      const buf = this.ambBufs.get(want.kind);
-      if (!buf) return;
+    if (target) {
+      const buf = this.ambBufs.get(target)!;
       const src = this.ctx.createBufferSource(); src.buffer = buf; src.loop = true;
-      const g = this.ctx.createGain(); g.gain.value = 0; g.gain.setTargetAtTime(want.gain, t, 1.5);
+      const g = this.ctx.createGain(); g.gain.value = 0; g.gain.setTargetAtTime(Sfx.AMB_GAIN[target] ?? 0.15, now, 1.0);
       src.connect(g).connect(this.master);
-      src.start(t, Math.random() * buf.duration);
-      this.ambNodes.set(want.kind, { src, g });
+      src.start(now, Math.random() * buf.duration);
+      this.ambNodes.set(target, { src, g });
     }
+  }
+  // ---------- Geräusche aus Objekten (Fluss, Wasserfall, Brunnen, Feuer) ----------
+  private spotN = new Map<SpotKind, { g: GainNode; pan: StereoPannerNode }>();
+  private oneBufs = new Map<string, AudioBuffer>();
+  private oneLast = new Map<string, number>();
+  /** Hörweite und Lautstärke je Geräusch (Weltabstand) */
+  static readonly SPOT: Record<SpotKind, { range: number; gain: number }> = { stream: { range: 520, gain: 0.12 }, falls: { range: 1300, gain: 0.3 }, fountain: { range: 600, gain: 0.12 }, fire: { range: 380, gain: 0.14 }, surf: { range: 700, gain: 0.1 } };
+  spots(list: { k: SpotKind; d: number; dx: number }[]) {
+    if (!this.ctx || !this.master) return;
+    const now = this.ctx.currentTime;
+    const best = new Map<SpotKind, { d: number; dx: number }>();
+    for (const s of list) { const b = best.get(s.k); if (!b || s.d < b.d) best.set(s.k, s); }
+    for (const k of Object.keys(Sfx.SPOT) as SpotKind[]) {
+      const cfg = Sfx.SPOT[k], s = best.get(k);
+      const vol = this.enabled && s ? cfg.gain * Math.pow(Math.max(0, 1 - s.d / cfg.range), 2) : 0;
+      let n = this.spotN.get(k);
+      if (!n && vol > 0.001) {
+        const a = renderSpot(k), buf = this.ctx.createBuffer(1, a.length, AMB_SR); buf.copyToChannel(a, 0);
+        const src = this.ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+        const g = this.ctx.createGain(); g.gain.value = 0;
+        const pan = this.ctx.createStereoPanner();
+        src.connect(g).connect(pan).connect(this.master); src.start(now, Math.random() * buf.duration);
+        n = { g, pan }; this.spotN.set(k, n);
+      }
+      if (n) { n.g.gain.setTargetAtTime(vol, now, 0.3); if (s) n.pan.pan.setTargetAtTime(Math.max(-0.7, Math.min(0.7, s.dx / 600)), now, 0.3); }
+    }
+  }
+  /** gelegentlicher Klang an einem Ort (z. B. Tempelglocke alle ~22 s), nur in Hörweite */
+  spotOnce(kind: 'gong' | 'clack', d: number, dx: number, every: number) {
+    if (!this.ctx || !this.master || !this.enabled) return;
+    const range = kind === 'gong' ? 1800 : 450, now = this.ctx.currentTime;
+    if (d > range || now - (this.oneLast.get(kind) ?? -99) < every) return;
+    this.oneLast.set(kind, now);
+    let buf = this.oneBufs.get(kind);
+    if (!buf) { const a = renderOneShot(kind); buf = this.ctx.createBuffer(1, a.length, AMB_SR); buf.copyToChannel(a, 0); this.oneBufs.set(kind, buf); }
+    const src = this.ctx.createBufferSource(); src.buffer = buf;
+    const g = this.ctx.createGain(); g.gain.value = (kind === 'gong' ? 0.22 : 0.1) * Math.pow(1 - d / range, 2);
+    const pan = this.ctx.createStereoPanner(); pan.pan.value = Math.max(-0.7, Math.min(0.7, dx / 600));
+    src.connect(g).connect(pan).connect(this.master); src.start(now);
   }
   kill() { if (this.ok()) { this.tone(660, 660, 0.08, 0.2, 'square'); setTimeout(() => this.ctx && this.enabled && this.tone(990, 990, 0.12, 0.2, 'square'), 90); } }
 }

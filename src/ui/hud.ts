@@ -1,5 +1,6 @@
 import { WORLD, FIGHTER_COUNT, PLANE_TIME } from '../config';
-import { coastPolygon, BEACH_W, ISLETS, PIERS } from '../mapgen';
+import { coastPolygon, BEACH_W, ISLETS, PIERS, ISLAND, landRadius } from '../mapgen';
+import type { AmbKind } from '../ambience';
 import { CHUTE_Z } from '../sim/game';
 import { Game, Fighter, GameEvent, GameResult, lootLabel, isContainer } from '../sim/game';
 import { Renderer } from '../render/renderer';
@@ -458,6 +459,7 @@ export class Hud {
     this.game = null;
     this.paused = false;
     this.sfx.ambience(null);
+    this.sfx.spots([]);
     this.hud.classList.add('hidden');
     this.over.classList.add('hidden');
     this.settingsEl.classList.add('hidden');
@@ -944,7 +946,34 @@ export class Hud {
     {
       let reg: string | null = null, bd = Infinity;
       if (p.phase !== 'plane' && !game.over) for (const rg of game.map.regions) { const d = Math.hypot(rg.x - p.x, rg.y - p.y) / rg.r; if (d < 0.85 && d < bd) { bd = d; reg = rg.kind; } }
-      this.sfx.ambience(reg);
+      const amb: AmbKind | null = reg === 'forest' ? 'forest' : reg === 'beach' ? 'beach' : reg === 'snow' ? 'snow3' : reg === 'desert' ? 'desert3' : reg === 'grove' ? 'grove5' : null;
+      this.sfx.ambience(amb);
+      // Geräusche aus Objekten in der Nähe (Lautstärke nach Entfernung, links/rechts nach Richtung)
+      if (p.phase === 'plane' || game.over) this.sfx.spots([]);
+      else {
+        const m = game.map, out: { k: 'stream' | 'falls' | 'fountain' | 'fire' | 'surf'; d: number; dx: number }[] = [];
+        let rd = Infinity, rdx = 0;
+        for (let i = 0; i < m.river.pts.length - 1; i++) {
+          const a0 = m.river.pts[i], a1 = m.river.pts[i + 1], vx = a1.x - a0.x, vy = a1.y - a0.y, l2 = vx * vx + vy * vy || 1;
+          const t = Math.max(0, Math.min(1, ((p.x - a0.x) * vx + (p.y - a0.y) * vy) / l2)), cx = a0.x + vx * t, cy = a0.y + vy * t, d = Math.hypot(p.x - cx, p.y - cy);
+          if (d < rd) { rd = d; rdx = cx - p.x; }
+        }
+        out.push({ k: 'stream', d: Math.max(0, rd - m.river.width / 2), dx: rdx });
+        // Küste: Abstand zum Meer (am Strand übernimmt die Strand-Atmosphäre)
+        if (amb !== 'beach') {
+          const cdx = p.x - ISLAND.x, cdy = p.y - ISLAND.y, cd = Math.hypot(cdx, cdy) || 1, R = landRadius(Math.atan2(cdy, cdx));
+          out.push({ k: 'surf', d: Math.max(0, R - cd), dx: cdx / cd * 400 });
+        }
+        for (const pr of m.props) {
+          const kk = pr.k === 'waterfall' ? 'falls' : pr.k === 'fountain' ? 'fountain' : pr.k === 'campfire' ? 'fire' : null;
+          if (kk) out.push({ k: kk, d: Math.hypot(pr.x - p.x, pr.y - p.y), dx: pr.x - p.x });
+        }
+        this.sfx.spots(out);
+        // gelegentlich: Tempelglocke und Bambus-Wasserspiel
+        const temple = m.houses.find((h) => h.style === 'temple'), shishi = m.props.find((x) => x.k === 'shishi');
+        if (temple) this.sfx.spotOnce('gong', Math.hypot(temple.x - p.x, temple.y - p.y), temple.x - p.x, 22);
+        if (shishi) this.sfx.spotOnce('clack', Math.hypot(shishi.x - p.x, shishi.y - p.y), shishi.x - p.x, 4);
+      }
     }
     if (p.reloading && !this.wasReloading) this.sfx.reload();
     this.wasReloading = p.reloading;
