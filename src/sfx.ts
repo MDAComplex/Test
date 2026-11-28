@@ -251,7 +251,7 @@ export class Sfx {
   private ambNodes = new Map<string, { src: AudioBufferSourceNode; g: GainNode }>();
   private ambQueued = false;
   /** Klang -> Lautstärke (alles leise) */
-  static readonly AMB_GAIN: Partial<Record<AmbKind, number>> = { forest: 0.22, beach: 0.2, snow3: 0.12, desert3: 0.15, desert: 0.14, grove5: 0.16, grove6: 0.15, grove8: 0.17 };
+  static readonly AMB_GAIN: Partial<Record<AmbKind, number>> = { forest: 0.12, beach: 0.11, snow3: 0.08, desert3: 0.09, desert: 0.08, grove5: 0.1, grove6: 0.09, grove8: 0.1 };
   private ambWant: AmbKind | null = null;
   private ambSince = 0;
   private ambCur: AmbKind | null = null;
@@ -302,7 +302,7 @@ export class Sfx {
   private oneBufs = new Map<string, AudioBuffer>();
   private oneLast = new Map<string, number>();
   /** Hörweite und Lautstärke je Geräusch (Weltabstand) */
-  static readonly SPOT: Record<SpotKind, { range: number; gain: number }> = { stream: { range: 520, gain: 0.12 }, falls: { range: 1300, gain: 0.3 }, fountain: { range: 600, gain: 0.12 }, fire: { range: 380, gain: 0.14 }, surf: { range: 700, gain: 0.1 } };
+  static readonly SPOT: Record<SpotKind, { range: number; gain: number }> = { stream: { range: 450, gain: 0.06 }, falls: { range: 1100, gain: 0.15 }, fountain: { range: 500, gain: 0.06 }, fire: { range: 340, gain: 0.08 }, surf: { range: 600, gain: 0.05 } };
   spots(list: { k: SpotKind; d: number; dx: number }[]) {
     if (!this.ctx || !this.master) return;
     const now = this.ctx.currentTime;
@@ -332,7 +332,7 @@ export class Sfx {
     let buf = this.oneBufs.get(kind);
     if (!buf) { const a = renderOneShot(kind); buf = this.ctx.createBuffer(1, a.length, AMB_SR); buf.copyToChannel(a, 0); this.oneBufs.set(kind, buf); }
     const src = this.ctx.createBufferSource(); src.buffer = buf;
-    const g = this.ctx.createGain(); g.gain.value = (kind === 'gong' ? 0.22 : 0.1) * Math.pow(1 - d / range, 2);
+    const g = this.ctx.createGain(); g.gain.value = (kind === 'gong' ? 0.12 : 0.06) * Math.pow(1 - d / range, 2);
     const pan = this.ctx.createStereoPanner(); pan.pan.value = Math.max(-0.7, Math.min(0.7, dx / 600));
     src.connect(g).connect(pan).connect(this.master); src.start(now);
   }
