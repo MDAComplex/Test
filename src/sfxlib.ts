@@ -99,6 +99,26 @@ function kick(o: Float32Array, at: number, vol: number) { thump(o, at, 55, 0.25,
 function snare(o: Float32Array, at: number, vol: number, r: () => number) { swoosh(o, at, 0.15, vol, 3000, 1800, 0.7, r, (t) => Math.exp(-t * 5)); soft(o, at, 200, 160, 0.08, vol * 0.4, 0.001, 0); }
 function hat(o: Float32Array, at: number, vol: number, r: () => number) { swoosh(o, at, 0.04, vol, 9000, 8000, 1.5, r, (t) => Math.exp(-t * 6)); }
 
+/** breite Synth-Fläche (mehrere verstimmte Sägezähne, Tiefpass), Hüllkurve pro Akkord */
+function supersaw(o: Float32Array, at: number, freqs: number[], dur: number, vol: number, cutoff: number, att = 0.02, rel = 0.3) {
+  const s0 = S(at), n = S(dur), det = [-0.012, -0.006, 0, 0.006, 0.012];
+  const ph = freqs.flatMap(() => det.map(() => Math.random()));
+  let y1 = 0, y2 = 0;
+  const k = 1 - Math.exp(-TAU * cutoff / FX_SR);
+  for (let i = 0; i < n && s0 + i < o.length; i++) {
+    let v = 0, j = 0;
+    for (const f of freqs) for (const d of det) { ph[j] += f * (1 + d) / FX_SR; v += 2 * (ph[j] % 1) - 1; j++; }
+    v /= freqs.length * det.length;
+    y1 += (v - y1) * k; y2 += (y1 - y2) * k;
+    const t = i / FX_SR, e = Math.min(1, t / att) * Math.min(1, (dur - t) / rel);
+    o[s0 + i] += y2 * vol * Math.max(0, e);
+  }
+}
+/** Pumpen (Sidechain): leiser direkt nach jedem Kick */
+function pump(o: Float32Array, from: number, to: number, beat: number, depth = 0.6) {
+  for (let i = S(from); i < Math.min(o.length, S(to)); i++) { const t = (i / FX_SR - from) % beat; o[i] *= 1 - depth * Math.exp(-t * 12); }
+}
+
 export function renderFx(kind: FxKind, v: FxVar): Float32Array {
   const r = rng(kind.length * 977 + v.charCodeAt(0) * 31);
   let o: Float32Array;
@@ -116,42 +136,61 @@ export function renderFx(kind: FxKind, v: FxVar): Float32Array {
       break;
     case 'weapon':
       // Waffe aufnehmen: Griff, Verschluss zurück, hart nach vorn
-      if (v === 'A') { o = buf(0.6); rustle(o, 0, 0.12, 0.4, r); scrape(o, 0.12, 0.1, 0.6, 1800, 3200, r); slam(o, 0.3, 1, r, 240, 3400); reverb(o, 0.08); }
-      else if (v === 'B') { o = buf(0.5); slam(o, 0, 0.5, r, 400, 4500); scrape(o, 0.1, 0.07, 0.6, 2500, 4200, r); slam(o, 0.2, 0.9, r, 320, 4200); reverb(o, 0.08); }
-      else { o = buf(0.55); scrape(o, 0, 0.09, 0.7, 900, 1600, r); slam(o, 0.09, 0.8, r, 180, 2400); scrape(o, 0.2, 0.08, 0.6, 1600, 900, r); slam(o, 0.28, 1, r, 200, 2600); reverb(o, 0.1); }
+      // gewählt: A ohne Einrast-Knall (nur Griff und Kratzen)
+      o = buf(0.4); rustle(o, 0, 0.12, 0.4, r); scrape(o, 0.12, 0.1, 0.6, 1800, 3200, r); reverb(o, 0.08);
       break;
     case 'kill':
-      // spektakulär: Bass-Drop, Knall, heller Stinger
-      if (v === 'A') { o = buf(0.9); thump(o, 0, 45, 0.45, 1); slam(o, 0, 0.7, r, 300, 5000); [76, 83, 88].forEach((m) => pluck(o, 0.02, midi(m), 0.5, 0.25, r, 0.9)); shimmer(o, 0.05, 0.6, 0.15, 4000, r); reverb(o, 0.25, 1.2); }
-      else if (v === 'B') { o = buf(1.0); swoosh(o, 0, 0.12, 0.7, 500, 6000, 1, r, (t) => t * t); thump(o, 0.11, 40, 0.5, 1); slam(o, 0.11, 0.8, r, 260, 4500); pluck(o, 0.12, midi(88), 0.4, 0.35, r, 0.9); pluck(o, 0.22, midi(88), 0.3, 0.15, r, 0.9); pluck(o, 0.32, midi(88), 0.25, 0.07, r, 0.9); reverb(o, 0.25, 1.2); }
-      else { o = buf(0.9); thump(o, 0, 50, 0.4, 1); swoosh(o, 0, 0.3, 0.6, 5000, 300, 1, r, (t) => Math.exp(-t * 3)); pluck(o, 0.03, midi(84), 0.25, 0.35, r, 0.9); pluck(o, 0.12, midi(96), 0.4, 0.3, r, 0.9); shimmer(o, 0.12, 0.5, 0.12, 5000, r); reverb(o, 0.22, 1.2); }
+      // Basis C (Bass-Schlag, fallender Swoosh, heller Ton), ohne schrilles Pfeifen
+      if (v === 'A') { o = buf(0.8); thump(o, 0, 50, 0.4, 1); swoosh(o, 0, 0.3, 0.6, 5000, 300, 1, r, (t) => Math.exp(-t * 3)); pluck(o, 0.03, midi(84), 0.3, 0.35, r, 0.85); pluck(o, 0.12, midi(88), 0.35, 0.28, r, 0.75); reverb(o, 0.22, 1.2); }
+      else if (v === 'B') { o = buf(0.8); thump(o, 0, 48, 0.45, 1); swoosh(o, 0, 0.3, 0.6, 4500, 300, 1, r, (t) => Math.exp(-t * 3)); [76, 79, 84].forEach((m) => pluck(o, 0.03, midi(m), 0.4, 0.22, r, 0.7)); reverb(o, 0.22, 1.2); }
+      else if (v === 'C') { o = buf(0.8); thump(o, 0, 52, 0.4, 1); swoosh(o, 0, 0.25, 0.6, 5000, 400, 1, r, (t) => Math.exp(-t * 3)); pluck(o, 0.03, midi(79), 0.25, 0.35, r, 0.8); pluck(o, 0.11, midi(84), 0.4, 0.3, r, 0.65); soft(o, 0.11, midi(72), midi(72), 0.35, 0.08, 0.005, 0.3); reverb(o, 0.22, 1.2); }
+      else { o = buf(0.8); thump(o, 0, 45, 0.5, 1); swoosh(o, 0, 0.35, 0.6, 4000, 250, 0.9, r, (t) => Math.exp(-t * 3)); pluck(o, 0.03, midi(81), 0.35, 0.33, r, 0.75); pluck(o, 0.03, midi(69), 0.35, 0.2, r, 0.6); reverb(o, 0.25, 1.3); }
       break;
     case 'mateDown':
-      // Richtung A: zwei gezupfte Töne nach unten mit Schlag
-      if (v === 'A') { o = buf(0.45); pluck(o, 0, midi(76), 0.15, 0.4, r, 0.7); pluck(o, 0.1, midi(68), 0.3, 0.45, r, 0.6); thump(o, 0.1, 85, 0.1, 0.45); reverb(o, 0.15); }
-      else if (v === 'B') { o = buf(0.5); pluck(o, 0, midi(74), 0.14, 0.4, r, 0.7); pluck(o, 0.11, midi(70), 0.14, 0.4, r, 0.7); pluck(o, 0.22, midi(67), 0.25, 0.45, r, 0.6); thump(o, 0.22, 80, 0.1, 0.4); reverb(o, 0.15); }
-      else if (v === 'C') { o = buf(0.5); [76, 72].forEach((m, i) => { pluck(o, i * 0.12, midi(m), 0.25, 0.35, r, 0.7); pluck(o, i * 0.12, midi(m - 12), 0.25, 0.25, r, 0.5); }); thump(o, 0.12, 75, 0.12, 0.5); reverb(o, 0.15); }
-      else { o = buf(0.5); pluck(o, 0, midi(79), 0.12, 0.35, r, 0.8); pluck(o, 0.09, midi(71), 0.35, 0.45, r, 0.6); soft(o, 0.09, midi(59), midi(55), 0.3, 0.15, 0.005, 0.2); reverb(o, 0.15); }
+      // vier ganz unterschiedliche Ideen
+      if (v === 'A') {
+        // Funk-Alarm: kurzes Rauschen wie ein Funkgerät, dann gedämpfter tiefer Ton
+        o = buf(0.6); swoosh(o, 0, 0.12, 0.5, 1800, 1500, 3, r, (t) => (t < 0.1 || t > 0.9 ? 1 : 0.6)); soft(o, 0.12, midi(55), midi(52), 0.4, 0.4, 0.01, 0.5); thump(o, 0.12, 70, 0.15, 0.4); reverb(o, 0.15);
+      } else if (v === 'B') {
+        // Herzschlag: zwei tiefe, gedämpfte Schläge
+        o = buf(0.6); thump(o, 0, 60, 0.18, 0.9); thump(o, 0.17, 52, 0.25, 0.75); swoosh(o, 0, 0.45, 0.2, 400, 150, 0.8, r, (t) => Math.exp(-t * 3)); reverb(o, 0.15);
+      } else if (v === 'C') {
+        // dumpfer Akkord-Stich, gedämpft und kurz (wie unter Wasser)
+        o = buf(0.6); supersaw(o, 0, [midi(52), midi(55), midi(59)], 0.45, 0.6, 700, 0.005, 0.3); thump(o, 0, 65, 0.15, 0.6); reverb(o, 0.2);
+      } else {
+        // Glas-Riss: kurzes helles Knacken, dann tiefer Nachhall
+        o = buf(0.6); for (let i = 0; i < 6; i++) swoosh(o, i * 0.012, 0.02, 0.5, 5000 + r() * 3000, 4000, 4, r, (t) => 1 - t); soft(o, 0.05, midi(58), midi(55), 0.45, 0.3, 0.01, 0.3); reverb(o, 0.25, 1.2);
+      }
       break;
     default: {
-      // Siegesmusik (~8 s): Schlagzeug, Bass, Akkorde, Melodie, großer Schluss
-      const bpm = v === 'A' ? 132 : 120, bt = 60 / bpm, bars = 4, len = bars * 4 * bt;
-      o = buf(len + 2.5);
-      const prog = v === 'A' ? [[60, 64, 67], [67, 71, 74], [69, 72, 76], [65, 69, 72]] : [[62, 66, 69], [67, 71, 74], [64, 67, 71], [69, 73, 76]];
-      const mel = v === 'A' ? [72, 76, 79, 84, -1, 83, 79, 76, 74, 79, 83, 86, -1, 84, 81, 79, 81, 84, 88, -1, 86, 84, 81, 77, 77, 81, 84, 86, 88, -1, 89, 91] : [74, 78, 81, 86, -1, 81, 78, 74, 79, 83, 86, -1, 83, 79, 76, 79, 76, 79, 83, 88, -1, 86, 83, 79, 81, 85, 88, -1, 90, 88, 85, 81];
+      // Siegesmusik wie ein einsetzender Refrain: breite Akkorde, pumpender Beat, Bass, Arpeggio, Lead
+      const A = v === 'A', bpm = A ? 126 : 100, bt = 60 / bpm, bars = A ? 4 : 3, len = bars * 4 * bt;
+      o = buf(len + 3);
+      const prog = A ? [[57, 60, 64], [53, 57, 60], [60, 64, 67], [55, 59, 62]] : [[50, 57, 62, 66], [55, 62, 67, 71], [57, 64, 69, 73]];
+      const lead = A ? [76, -1, 76, 74, 72, -1, 74, 76, 77, -1, 77, 76, 74, -1, 72, 74, 76, -1, 79, -1, 76, -1, 74, 72, 74, -1, 71, -1, 72, -1, 74, -1] : [78, -1, -1, 81, 83, -1, 81, -1, 78, -1, -1, 76, 74, -1, 76, -1, 78, -1, 81, -1, 85, -1, -1, 83];
+      // kurzer Anlauf (Riser) vor dem Refrain
+      swoosh(o, 0, 0.6, 0.35, 300, 6000, 0.9, r, (t) => t * t);
+      const st = 0.6;
       for (let bar = 0; bar < bars; bar++) {
-        const ch = prog[bar % 4], b0 = bar * 4 * bt;
-        for (let q = 0; q < 4; q++) { const t = b0 + q * bt; kick(o, t, q % 2 === 0 ? 0.7 : 0.4); if (q % 2 === 1) snare(o, t, 0.35, r); hat(o, t + bt / 2, 0.12, r); hat(o, t, 0.08, r); pluck(o, t, midi(ch[0] - 24), bt * 0.9, 0.35, r, 0.4); pluck(o, t + bt / 2, midi(ch[0] - 12), bt * 0.5, 0.18, r, 0.4); }
-        for (let q = 0; q < 8; q++) ch.forEach((m) => pluck(o, b0 + q * bt / 2, midi(m), bt * 0.45, 0.07, r, 0.8));
+        const ch = prog[bar % prog.length], b0 = st + bar * 4 * bt;
+        supersaw(o, b0, ch.map(midi), 4 * bt, 0.55, A ? 2600 : 2000, 0.01, 0.15);
+        supersaw(o, b0, [midi(ch[0] - 24)], 4 * bt, 0.5, 400, 0.005, 0.1);
+        for (let q = 0; q < 4; q++) {
+          const t = b0 + q * bt;
+          if (A || q % 2 === 0) thump(o, t, 52, 0.3, 0.9);
+          if (q % 2 === 1) { swoosh(o, t, 0.18, 0.4, 2500, 1500, 0.6, r, (u) => Math.exp(-u * 4)); thump(o, t, 180, 0.08, 0.2); }
+          swoosh(o, t + bt / 2, 0.05, 0.12, 9000, 8000, 1.5, r, (u) => Math.exp(-u * 6));
+        }
+        for (let q = 0; q < 8; q++) pluck(o, b0 + q * bt / 2, midi(ch[q % ch.length] + 12), bt * 0.4, 0.12, r, 0.85);
       }
-      mel.forEach((m, i) => { if (m > 0) { pluck(o, i * bt / 2, midi(m), bt * 0.9, 0.22, r, 0.9); soft(o, i * bt / 2, midi(m), midi(m), bt * 0.8, 0.06, 0.005, 0.4); } });
-      // Schluss: Akkord, Becken, Funkeln
-      const fin = v === 'A' ? [60, 64, 67, 72, 76] : [62, 66, 69, 74, 78];
-      kick(o, len, 0.9); swoosh(o, len, 1.6, 0.35, 8000, 5000, 0.6, r, (t) => Math.exp(-t * 3));
-      fin.forEach((m) => { pluck(o, len, midi(m), 2.2, 0.15, r, 0.9); soft(o, len, midi(m), midi(m), 2.2, 0.06, 0.01, 0.3); });
-      pluck(o, len, midi(fin[0] - 24), 2, 0.4, r, 0.4);
-      shimmer(o, len, 2, 0.12, 3500, r);
-      reverb(o, 0.22, 1.3);
+      pump(o, st, st + len, bt, 0.45);
+      lead.forEach((m, i) => { if (m > 0) supersaw(o, st + i * bt / 2, [midi(m)], bt * 0.9, 0.35, 3500, 0.01, 0.08); });
+      // Schluss: großer Akkord mit Becken
+      const fin = A ? [57, 60, 64, 69] : [50, 57, 62, 66, 69];
+      thump(o, st + len, 48, 0.5, 1); swoosh(o, st + len, 2, 0.3, 9000, 6000, 0.6, r, (u) => Math.exp(-u * 2.5));
+      supersaw(o, st + len, fin.map(midi), 2.4, 0.55, 2200, 0.01, 1.6);
+      supersaw(o, st + len, [midi(fin[0] - 24)], 2.2, 0.45, 400, 0.01, 1.5);
+      reverb(o, 0.2, 1.4);
     }
   }
   return norm(o!);
