@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { S } from '../config';
-import type { MapData } from '../mapgen';
+import { isMainLand, type MapData } from '../mapgen';
 
 /**
  * Scharfe Bodenflächen als echte Geometrie: Straßen mit Bordstein und Mittelstreifen,
@@ -133,10 +133,23 @@ export function buildGround(map: MapData, mat: (c: number, lift: number) => THRE
     for (let yy = -f.h / 2 + 34; yy < f.h / 2 - 20; yy += 38) put('fieldRow', 0xcfae52, 3, rect(f.x, f.y + yy, f.w - 40, 9, Y.field + 0.002, 4));
   }
   // Flussufer: gleichmäßiger Sandstreifen entlang des Wassers (gleiche Kurve wie das Wasser)
-  put('bank', 0xecd59a, -1, ribbon(smooth(map.river.pts, 30), map.river.width + 16 + 64, 0.006));
+  {
+    // nur an Land (endet vor der Küste, dort übernimmt der Strand)
+    const line = smooth(map.river.pts, 30).filter((q) => isMainLand(q.x, q.y, 60));
+    if (line.length > 1) put('bank', 0xecd59a, -1, ribbon(line, map.river.width + 16 + 64, 0.006, true, false));
+  }
+  // Steinwege (Tempel): heller Stein mit dunklerem Rand, gerade Kante an der Tür
+  for (const rd of map.roads) {
+    if (!rd.stone) continue;
+    const line = smooth(rd.pts, 25);
+    put('stoneEdge', 0x9a948a, 4, ribbon(line, rd.w + 16, Y.dirtEdge, false, true));
+    put('stone', 0xdcd6c8, 5, ribbon(line, rd.w, Y.dirt, false, true));
+    // Fugen quer zum Weg
+    for (let i = 2; i < line.length - 1; i += 2) { const a = line[i - 1], b = line[i + 1]; put('stoneEdge', 0x9a948a, 6, rect(line[i].x, line[i].y, 4, rd.w, Y.dirt + 0.002, 0, Math.atan2(b.y - a.y, b.x - a.x))); }
+  }
   // Erdwege (Rand etwas dunkler)
   for (const rd of map.roads) {
-    if (!rd.dirt) continue;
+    if (!rd.dirt || rd.stone) continue;
     for (const run of splitRiver(smooth(rd.pts, 30), map)) {
       // an der Haustür gerade Kante statt Rundung
       const ca = run.capA && !(rd.door && Math.hypot(run.pts[0].x - rd.pts[0].x, run.pts[0].y - rd.pts[0].y) < 1);
@@ -164,7 +177,7 @@ export function buildGround(map: MapData, mat: (c: number, lift: number) => THRE
     }
   }
   for (const rd of map.roads) {
-    if (rd.dirt) continue;
+    if (rd.dirt || rd.stone) continue;
     for (const run of splitRiver(smooth(rd.pts, 30), map)) {
       put('curb', 0x9ba3ae, 7, ribbon(run.pts, rd.w + 24, Y.curb, run.capA, run.capB));
       put('road', 0x7f8794, 9, ribbon(run.pts, rd.w, Y.road, run.capA, run.capB));

@@ -182,8 +182,10 @@ export function buildProps(map: MapData, ctx: PropCtx) {
         b.geo(cylG(1, 1, 36, true), K.stone, 0, 0.4, 0, 3.5, 0.8, 3.5);
         b.geo(cylG(1, 1, 36, true), K.stoneD, 0, 0.4, 0, 3.05, 0.8, 3.05);
         b.geo(new THREE.RingGeometry(3.0, 3.6, 36).rotateX(-Math.PI / 2), K.stoneD, 0, 0.8, 0);
-        b.geo(new THREE.CircleGeometry(3.05, 36).rotateX(-Math.PI / 2), 0x2a6f8f, 0, 0.05, 0);
-        b.geo(new THREE.CircleGeometry(3.05, 36).rotateX(-Math.PI / 2), ctx.water, 0, 0.6, 0);
+        b.geo(new THREE.CircleGeometry(3.1, 36).rotateX(-Math.PI / 2), 0x2a6f8f, 0, 0.05, 0);
+        b.geo(new THREE.CircleGeometry(3.08, 36).rotateX(-Math.PI / 2), ctx.water, 0, 0.6, 0);
+        // Mosaikrand am Beckenboden (sieht man durchs klare Wasser nicht, verhindert aber Durchscheinen)
+        b.geo(cylG(1, 1, 36), 0x2a6f8f, 0, 0.32, 0, 3.06, 0.5, 3.06);
         b.cyl(K.stone, 0.45, 1.8, 0, 1.4, 0, 12);
         // obere Schale: offen mit Wasser, Rand
         b.geo(cylG(1, 0.6, 24, true), K.stone, 0, 2.3, 0, 1.6, 0.5, 1.6);
@@ -198,8 +200,18 @@ export function buildProps(map: MapData, ctx: PropCtx) {
         const drops = Array.from({ length: 18 }, (_, i) => { const m = new THREE.Mesh(unit.sph, dm); m.scale.setScalar(0.12); g.add(m); return { m, t: i / 18, a: (i % 6) / 6 * Math.PI * 2 }; });
         const jet = new THREE.Mesh(cylG(0.08, 0.14, 8, true), dm); jet.scale.set(1, 1.2, 1); jet.position.y = 4.1; g.add(jet);
         // Wasservorhang von der oberen Schale ins Becken
-        const veil = new THREE.Mesh(cylG(1.62, 2.1, 24, true), basic(0xcfefff, 0.45)); veil.scale.set(1, 1.9, 1); veil.position.y = 1.55; g.add(veil);
-        const ripple = new THREE.Mesh(new THREE.RingGeometry(2.0, 2.3, 32).rotateX(-Math.PI / 2), basic(0xffffff, 0.5)); ripple.position.y = 0.62; g.add(ripple);
+        // acht Wasserstrahlen fallen aus der oberen Schale im Bogen ins Becken
+        const streamM = basic(0xbfe9ff, 0.9);
+        const streams = Array.from({ length: 8 }, (_, i) => {
+          const ang = (i / 8) * Math.PI * 2, grp = new THREE.Group(); grp.rotation.y = -ang; g.add(grp);
+          const pts = [0, 0.25, 0.5, 0.75, 1].map((t) => new THREE.Vector3(1.6 + t * 0.55, 2.42 - t * t * 1.82, 0));
+          const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 8, 0.07, 5), streamM); ctx.dispose.push(tube.geometry);
+          grp.add(tube);
+          const sp = new THREE.Mesh(unit.sph, streamM); sp.position.set(2.15, 0.62, 0); sp.scale.set(0.22, 0.08, 0.22); grp.add(sp);
+          return sp;
+        });
+        ctx.anims.push((t) => streams.forEach((sp, i) => sp.scale.set(0.22 + Math.sin(t * 6 + i) * 0.05, 0.08, 0.22 + Math.sin(t * 6 + i) * 0.05)));
+        const ripple = new THREE.Mesh(new THREE.RingGeometry(2.0, 2.3, 32).rotateX(-Math.PI / 2), basic(0xffffff, 0.5)); ripple.position.y = 0.63; ripple.renderOrder = 3; g.add(ripple);
         ctx.anims.push((t) => { const k = (t * 0.6) % 1; ripple.scale.setScalar(0.9 + k * 0.4); (ripple.material as THREE.MeshBasicMaterial).opacity = 0.5 * (1 - k); });
         ctx.anims.push((_, dt) => {
           for (const d of drops) {

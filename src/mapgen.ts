@@ -21,7 +21,7 @@ export interface Area { x: number; y: number; r: number }
 export interface Field { x: number; y: number; w: number; h: number }
 /** Deko-Objekt: k = Art, a = Drehung, s = Größe, c = Farbe */
 export interface Prop { k: string; x: number; y: number; a?: number; s?: number; c?: number; h?: number }
-export interface Road { pts: { x: number; y: number }[]; w: number; dirt?: boolean; /** beginnt an einer Haustür (gerade Kante) */ door?: boolean }
+export interface Road { pts: { x: number; y: number }[]; w: number; dirt?: boolean; /** beginnt an einer Haustür (gerade Kante) */ door?: boolean; /** Steinweg (Tempel) */ stone?: boolean }
 export interface Bridge { x: number; y: number; angle: number; style?: 'wood' | 'stone' | 'rope' | 'road' }
 export interface MapData {
   seed: number;
@@ -425,6 +425,7 @@ function buildLayout() {
   }
 
   // ---------- Häuser ----------
+  const templeDoors: Door[] = [];
   const town: Area = { x: C.x, y: C.y, r: RING_R };
   blocks.push({ x: town.x, y: town.y, r: PLAZA_R });
   plazas.push({ x: town.x, y: town.y, r: PLAZA_R });
@@ -746,7 +747,7 @@ function buildLayout() {
         }
       }
       prop('templebase', tq.x, tq.y, { s: 420 });
-      for (const dd of th.doors) prop('templepath', dd.x + dd.nx * 200, dd.y + dd.ny * 200, { a: Math.atan2(dd.ny, dd.nx) });
+      templeDoors.push(...th.doors);
     }
   }
   {
@@ -1010,9 +1011,24 @@ function buildLayout() {
   { const p = PIERS[1]; addLoot(p.x1 + (p.x2 - p.x1) * 0.8, p.y1 + (p.y2 - p.y1) * 0.8); }
 
   // ---------- Erdwege von Häusern abseits der Straßen zur nächsten Straße ----------
+  const rectGap0 = (h: House, x: number, y: number) => Math.hypot(Math.max(0, Math.abs(x - h.x) - h.s / 2), Math.max(0, Math.abs(y - h.y) - h.s / 2));
+  // Steinwege von den Tempeltüren: erst gerade weg, dann weich zur nächsten Straße oder zum nächsten Weg
+  for (const d of templeDoors) {
+    let out = { x: d.x + d.nx * 330, y: d.y + d.ny * 330 };
+    if (!isMainLand(out.x, out.y, 160)) out = { x: d.x + d.nx * 200, y: d.y + d.ny * 200 };
+    let best: P2 | null = null, bd = Infinity;
+    for (const q of roadSamples) { const e = Math.hypot(q.x - out.x, q.y - out.y); if (e < bd) { bd = e; best = q; } }
+    const pts: P2[] = [{ x: d.x, y: d.y }, out];
+    // nur abbiegen, wenn die Straße grob vor der Tür liegt (kein Zurückbiegen)
+    if (best && bd < 900 && bd > 60 && ((best.x - out.x) * d.nx + (best.y - out.y) * d.ny) > -0.2 * bd && isMainLand(out.x, out.y, 160)) {
+      const ok = houses.every((h) => { for (let k = 1; k <= 10; k++) { const x = out.x + (best!.x - out.x) * k / 10, y = out.y + (best!.y - out.y) * k / 10; if (rectGap0(h, x, y) < 40) return false; } return true; });
+      if (ok) pts.push({ x: (out.x + best.x) / 2 + d.nx * 60, y: (out.y + best.y) / 2 + d.ny * 60 }, best);
+    }
+    roads.push({ pts, w: 76, stone: true, door: true });
+  }
   const rectGap = (h: House, x: number, y: number) => Math.hypot(Math.max(0, Math.abs(x - h.x) - h.s / 2), Math.max(0, Math.abs(y - h.y) - h.s / 2));
   for (const h of houses) {
-    if (h.style === 'hall' || h.style === 'shop' || regionAt(h.x, h.y) === 'city') continue;
+    if (h.style === 'hall' || h.style === 'shop' || h.style === 'temple' || h.style === 'pagoda' || regionAt(h.x, h.y) === 'city') continue;
     // für jede Tür die nächste Straße suchen; nur Wege, die von der Tür weg führen und kein Haus schneiden
     let bestPath: { a: P2; b: P2; len: number; d0: Door } | null = null;
     for (const d0 of h.doors) {
