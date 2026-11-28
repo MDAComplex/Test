@@ -125,6 +125,53 @@ function pump(o: Float32Array, from: number, to: number, beat: number, depth = 0
   for (let i = S(from); i < Math.min(o.length, S(to)); i++) { const t = (i / FX_SR - from) % beat; o[i] *= 1 - depth * Math.exp(-t * 12); }
 }
 
+/** moderne Sieges-Musik mit viel Bass: C = Future Bass, D = Bass House */
+function victoryBass(v: FxVar, r: () => number): Float32Array {
+  const C = v === 'C', bpm = C ? 150 : 124, bt = 60 / bpm, bars = 4, st = 0.6, len = bars * 4 * bt;
+  const o = buf(st + len + 2.5), root = C ? 42 : 43; // Fis-Moll / G-Moll
+  swoosh(o, 0, st, 0.4, 200, 8000, 1, r, (t) => t * t);
+  const prog = C ? [[0, 3, 7, 10], [-4, 0, 3, 7], [3, 7, 10, 14], [-2, 2, 5, 9]] : [[0, 3, 7], [0, 3, 7], [-2, 2, 5], [-4, 0, 3]];
+  for (let bar = 0; bar < bars; bar++) {
+    const ch = prog[bar], b0 = st + bar * 4 * bt;
+    if (C) {
+      // Future Bass: breite Akkorde, die im Rhythmus "flattern", tiefer Sub, Trap-Drums
+      const chord = new Float32Array(o.length);
+      supersaw(chord, b0, ch.map((x) => midi(root + 24 + x)), 4 * bt, 0.7, 2800, 0.005, 0.15);
+      const gate = [1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1];
+      for (let i = S(b0); i < Math.min(o.length, S(b0 + 4 * bt)); i++) { const st16 = Math.floor((i / FX_SR - b0) / (bt / 4)); const ph = ((i / FX_SR - b0) % (bt / 4)) / (bt / 4); o[i] += chord[i] * (gate[st16 % 16] ? 1 - ph * 0.6 : 0.08); }
+      supersaw(o, b0, [midi(root + ch[0] - 12)], 4 * bt, 0.75, 180, 0.005, 0.1);
+      thump(o, b0, 46, 0.6, 1); thump(o, b0 + 2.5 * bt, 48, 0.3, 0.8);
+      for (const q of [1, 3]) { swoosh(o, b0 + q * bt, 0.22, 0.6, 3000, 1600, 0.6, r, (u) => Math.exp(-u * 4)); thump(o, b0 + q * bt, 200, 0.08, 0.35); }
+      for (let h = 0; h < 16; h++) swoosh(o, b0 + h * bt / 4, 0.03, h % 2 ? 0.08 : 0.14, 9500, 8500, 1.5, r, (u) => Math.exp(-u * 7));
+    } else {
+      // Bass House: Kick auf jedem Schlag, wobbelnder Reese-Bass, Offbeat-Hats, kurze Akkord-Stabs
+      for (let q = 0; q < 4; q++) {
+        const t = b0 + q * bt; thump(o, t, 50, 0.25, 1);
+        swoosh(o, t + bt / 2, 0.06, 0.2, 8000, 7000, 1.2, r, (u) => Math.exp(-u * 5));
+        if (q % 2 === 1) swoosh(o, t, 0.12, 0.4, 2200, 1600, 0.7, r, (u) => Math.exp(-u * 5));
+        // Bass: zwei verstimmte Sägen, Filter öffnet und schließt (Wobble) im Achtel
+        for (const e8 of [0, 1]) {
+          const tb = t + e8 * bt / 2 + bt / 8, bass = new Float32Array(S(bt * 0.4));
+          supersaw(bass, 0, [midi(root + ch[0] - 12 + (e8 && q === 3 ? 3 : 0))], bt * 0.4, 1, 900 + (q % 2) * 700, 0.003, 0.05);
+          let lp = 0; const s0 = S(tb);
+          for (let i = 0; i < bass.length && s0 + i < o.length; i++) { const w = 0.15 + 0.85 * Math.abs(Math.sin(i / bass.length * Math.PI * 2)); lp += (Math.tanh(bass[i] * 3) - lp) * w * 0.5; o[s0 + i] += lp * 0.6; }
+        }
+      }
+      for (const off of [0.5, 1.5, 2.75, 3.5]) supersaw(o, b0 + off * bt, ch.map((x) => midi(root + 24 + x)), bt * 0.25, 0.4, 3500, 0.003, 0.06);
+    }
+  }
+  pump(o, st, st + len, bt, C ? 0.35 : 0.55);
+  // Hook
+  const hook = C ? [14, -1, 12, 10, -1, 12, -1, 7, 10, -1, 12, -1, 15, 14, 12, -1] : [12, -1, -1, 10, 12, -1, 15, -1, 12, -1, 10, -1, 7, -1, 10, -1];
+  for (let bar = 0; bar < bars; bar++) hook.forEach((x, i) => { if (x >= 0) { const t = st + bar * 4 * bt + i * bt / 4; pluck(o, t, midi(root + 36 + x), bt * 0.35, 0.18, r, 0.9); supersaw(o, t, [midi(root + 24 + x)], bt * 0.25, 0.2, 4500, 0.003, 0.05); } });
+  const end = st + len;
+  thump(o, end, 42, 0.8, 1); swoosh(o, end, 2, 0.35, 9000, 6000, 0.6, r, (u) => Math.exp(-u * 2.5));
+  supersaw(o, end, [0, 7, 12, 15].map((x) => midi(root + 12 + x)), 2.2, 0.5, 2400, 0.005, 1.5);
+  supersaw(o, end, [midi(root - 12)], 2, 0.7, 180, 0.005, 1.4);
+  reverb(o, 0.12, 1.3);
+  return norm(o);
+}
+
 export function renderFx(kind: FxKind, v: FxVar): Float32Array {
   const r = rng(kind.length * 977 + v.charCodeAt(0) * 31);
   let o: Float32Array;
@@ -144,10 +191,9 @@ export function renderFx(kind: FxKind, v: FxVar): Float32Array {
       // Waffe aufnehmen: Griff, Verschluss zurück, hart nach vorn
       // gewählt: A ohne Einrast-Knall (nur Griff und Kratzen)
       // Varianten: Klack behalten, nur den tiefen dumpfen Teil weglassen
-      if (v === 'A') { o = buf(0.5); rustle(o, 0, 0.12, 0.4, r); scrape(o, 0.12, 0.1, 0.6, 1800, 3200, r); clack(o, 0.3, 1, r); reverb(o, 0.08); }
-      else if (v === 'B') { o = buf(0.45); scrape(o, 0, 0.1, 0.55, 1800, 3200, r); clack(o, 0.18, 1, r); reverb(o, 0.08); }
-      else { o = buf(0.35); clack(o, 0, 0.7, r, 2600); clack(o, 0.12, 1, r); reverb(o, 0.08); }
-      return norm(o, 0.6);
+      // gewählt: nur der Anfang (Greifen + Kratzen), kein Klack
+      o = buf(0.4); rustle(o, 0, 0.12, 0.4, r); scrape(o, 0.12, 0.1, 0.6, 1800, 3200, r); reverb(o, 0.08);
+      return norm(o, 0.45);
       break;
     case 'kill':
       // Basis C (Bass-Schlag, fallender Swoosh, heller Ton), ohne schrilles Pfeifen
@@ -161,6 +207,7 @@ export function renderFx(kind: FxKind, v: FxVar): Float32Array {
       o = buf(0.6); thump(o, 0, 60, 0.18, 0.9); thump(o, 0.17, 52, 0.25, 0.75); swoosh(o, 0, 0.45, 0.2, 400, 150, 0.8, r, (t) => Math.exp(-t * 3)); reverb(o, 0.15);
       break;
     default: {
+      if (v === 'C' || v === 'D') return victoryBass(v, r);
       // Siegesmusik, cool und energiegeladen (Moll): A = Festival-Drop, B = Trap/Hip-Hop
       const A = v === 'A', bpm = A ? 128 : 140, bt = 60 / bpm, bars = 4, st = 0.7, len = bars * 4 * bt;
       o = buf(st + len + 2.5);
