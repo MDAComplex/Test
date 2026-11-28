@@ -61,51 +61,70 @@ function reverb(o: Float32Array, mix: number, size = 1) {
 }
 function norm(o: Float32Array, peak = 0.85) { let m = 1e-6; for (const v of o) m = Math.max(m, Math.abs(v)); for (let i = 0; i < o.length; i++) o[i] = Math.tanh(o[i] * peak / m * 1.1) / Math.tanh(1.1); return o; }
 
+/** Klett-Ratsch: viele winzige Knackser dicht hintereinander */
+function velcro(o: Float32Array, at: number, dur: number, vol: number, r: () => number, bright = 3000) {
+  for (let t = 0; t < dur; t += 0.002 + r() * 0.004) swoosh(o, at + t, 0.004, vol * (0.5 + r() * 0.5) * Math.sin(Math.PI * t / dur), bright * (0.8 + r() * 0.6), bright, 2, r, (u) => 1 - u);
+}
+/** Stoffrascheln: körniges, tiefes Rauschen */
+function rustle(o: Float32Array, at: number, dur: number, vol: number, r: () => number) {
+  for (let t = 0; t < dur; t += 0.008 + r() * 0.02) swoosh(o, at + t, 0.03 + r() * 0.03, vol * (0.4 + r() * 0.6) * Math.sin(Math.PI * t / dur), 500 + r() * 900, 400 + r() * 700, 0.9, r);
+}
+/** Metall-Klang (Waffe): unharmonische Teiltöne, schnell abklingend */
+function clank(o: Float32Array, at: number, vol: number, base: number, r: () => number, decay = 30) {
+  const parts = [[1, 1], [2.32, 0.6], [3.71, 0.4], [5.13, 0.25], [6.8, 0.15]].map(([m, a]) => [m * (0.98 + r() * 0.04), a]);
+  const s0 = S(at); for (let i = 0; i < S(0.2) && s0 + i < o.length; i++) { const t = i / FX_SR; let v = 0; for (const [m, a] of parts) v += Math.sin(t * base * m * TAU) * a * Math.exp(-t * decay * (0.7 + m * 0.15)); o[s0 + i] += v * vol * 0.4; }
+  swoosh(o, at, 0.01, vol * 0.7, base * 3, base * 2, 2, r, (u) => 1 - u);
+}
+/** kurzer, heller Synth-Zupfer (Karplus-Strong) */
+function pluck(o: Float32Array, at: number, f: number, dur: number, vol: number, r: () => number, bright = 0.6) {
+  const p = Math.max(2, Math.round(FX_SR / f)), d = new Float32Array(p); for (let i = 0; i < p; i++) d[i] = r() * 2 - 1;
+  const s0 = S(at), n = S(dur); let k = 0;
+  for (let i = 0; i < n && s0 + i < o.length; i++) { const cur = d[k], nx = d[(k + 1) % p]; d[k] = 0.996 * (bright * cur + (1 - bright) * (cur + nx) / 2); o[s0 + i] += cur * vol * Math.pow(1 - i / n, 1.5); k = (k + 1) % p; }
+}
+
 export function renderFx(kind: FxKind, v: FxVar): Float32Array {
   const r = rng(kind.length * 977 + v.charCodeAt(0) * 31);
   let o: Float32Array;
   switch (kind) {
-    case 'medkit':
-      // weiches Wischen / Verband
-      if (v === 'A') { o = buf(0.7); swoosh(o, 0, 0.32, 0.9, 500, 2600, 1.2, r); swoosh(o, 0.18, 0.3, 0.5, 2200, 900, 1.5, r); shimmer(o, 0.2, 0.45, 0.08, 1800, r); reverb(o, 0.18); }
-      else if (v === 'B') { o = buf(0.8); swoosh(o, 0, 0.18, 0.8, 900, 3000, 1.4, r); swoosh(o, 0.2, 0.22, 0.8, 1000, 3400, 1.4, r); soft(o, 0.35, midi(79), midi(84), 0.4, 0.07, 0.03); reverb(o, 0.2); }
-      else { o = buf(0.8); swoosh(o, 0, 0.5, 0.7, 300, 1800, 0.8, r, (t) => Math.pow(Math.sin(Math.PI * t), 0.7)); shimmer(o, 0.15, 0.55, 0.12, 2400, r, 2); reverb(o, 0.25); }
-      break;
     case 'shield':
-      // Energie lädt auf, gläsernes Schimmern
-      if (v === 'A') { o = buf(0.9); swoosh(o, 0, 0.45, 0.6, 300, 3500, 2, r, (t) => t * t); shimmer(o, 0.3, 0.55, 0.22, 2200, r, 2); thump(o, 0.42, 90, 0.25, 0.25); reverb(o, 0.25); }
-      else if (v === 'B') { o = buf(0.9); soft(o, 0, 220, 880, 0.4, 0.18, 0.2, 0.4); swoosh(o, 0, 0.4, 0.4, 600, 4000, 3, r, (t) => t); shimmer(o, 0.35, 0.5, 0.2, 3000, r); reverb(o, 0.3); }
-      else { o = buf(0.8); swoosh(o, 0, 0.25, 0.7, 1500, 5000, 1.5, r); thump(o, 0.2, 110, 0.2, 0.3); shimmer(o, 0.22, 0.5, 0.15, 1600, r); reverb(o, 0.22); }
+      // gewählt: A ohne den tiefen Schlag (Variante wird für beide Schilde genutzt)
+      o = buf(0.9); swoosh(o, 0, 0.45, 0.6, 300, 3500, 2, r, (t) => t * t); shimmer(o, 0.3, 0.55, 0.22, 2200, r, 2); reverb(o, 0.25);
+      break;
+    case 'medkit':
+      // wie eine Weste anziehen: Stoffrascheln, Klett-Ratsch, Schnalle
+      if (v === 'A') { o = buf(0.8); rustle(o, 0, 0.3, 0.5, r); velcro(o, 0.28, 0.22, 0.5, r); click(o, 0.55, 0.6, 2200, r); reverb(o, 0.08); }
+      else if (v === 'B') { o = buf(0.7); velcro(o, 0, 0.18, 0.55, r, 2600); velcro(o, 0.22, 0.14, 0.45, r, 3200); rustle(o, 0.05, 0.4, 0.3, r); reverb(o, 0.08); }
+      else { o = buf(0.8); rustle(o, 0, 0.45, 0.6, r); click(o, 0.32, 0.7, 1800, r); click(o, 0.4, 0.5, 2400, r); velcro(o, 0.45, 0.12, 0.35, r); reverb(o, 0.08); }
       break;
     case 'weapon':
-      // Ausrüsten: Rascheln + mechanisches Einrasten
-      if (v === 'A') { o = buf(0.6); swoosh(o, 0, 0.16, 0.5, 800, 2200, 1, r); click(o, 0.17, 0.9, 3200, r); click(o, 0.26, 0.7, 2400, r); thump(o, 0.26, 120, 0.12, 0.35); reverb(o, 0.1); }
-      else if (v === 'B') { o = buf(0.6); swoosh(o, 0, 0.2, 0.6, 400, 1500, 0.9, r); thump(o, 0.18, 80, 0.2, 0.5); click(o, 0.2, 0.6, 1800, r); swoosh(o, 0.2, 0.06, 0.3, 4000, 3000, 2, r); reverb(o, 0.12); }
-      else { o = buf(0.6); click(o, 0, 0.6, 2800, r); swoosh(o, 0.03, 0.14, 0.45, 2500, 1200, 1.5, r); click(o, 0.18, 1, 3600, r, 0.02); thump(o, 0.18, 140, 0.1, 0.3); reverb(o, 0.12); }
+      // Waffe aufnehmen: Metall-Rasseln, Magazin rein, Verschluss durchladen
+      if (v === 'A') { o = buf(0.6); clank(o, 0, 0.6, 900, r); rustle(o, 0, 0.12, 0.3, r); clank(o, 0.2, 0.7, 1300, r, 45); swoosh(o, 0.24, 0.07, 0.4, 2500, 1500, 1.5, r); clank(o, 0.32, 0.9, 1100, r, 40); thump(o, 0.32, 140, 0.08, 0.25); reverb(o, 0.1); }
+      else if (v === 'B') { o = buf(0.55); clank(o, 0, 0.5, 700, r); swoosh(o, 0.12, 0.08, 0.5, 1800, 3500, 1.5, r); clank(o, 0.2, 0.9, 1500, r, 50); thump(o, 0.2, 160, 0.06, 0.2); reverb(o, 0.1); }
+      else { o = buf(0.6); rustle(o, 0, 0.15, 0.35, r); clank(o, 0.1, 0.5, 1000, r); clank(o, 0.28, 0.6, 1400, r, 55); clank(o, 0.38, 0.8, 1200, r, 45); reverb(o, 0.1); }
       break;
     case 'hit':
-      // Treffer: knackig, aber weich (kein Piepen)
-      if (v === 'A') { o = buf(0.25); thump(o, 0, 160, 0.09, 0.6); click(o, 0, 0.7, 4200, r, 0.008); }
-      else if (v === 'B') { o = buf(0.25); swoosh(o, 0, 0.05, 0.9, 3000, 1500, 1.2, r, (t) => Math.exp(-t * 4)); thump(o, 0, 120, 0.08, 0.5); }
-      else { o = buf(0.3); click(o, 0, 0.8, 2600, r, 0.01); soft(o, 0, 1300, 1150, 0.08, 0.18, 0.001, 0.05); thump(o, 0, 100, 0.06, 0.4); }
+      // echter Treffer: kurzer Aufprall mit Knack, sehr kurz
+      if (v === 'A') { o = buf(0.12); swoosh(o, 0, 0.04, 1, 1800, 600, 0.8, r, (t) => Math.exp(-t * 5)); thump(o, 0, 180, 0.05, 0.7); }
+      else if (v === 'B') { o = buf(0.12); click(o, 0, 0.8, 3500, r, 0.006); swoosh(o, 0.003, 0.03, 0.7, 1200, 500, 0.7, r, (t) => Math.exp(-t * 6)); thump(o, 0, 130, 0.05, 0.6); }
+      else { o = buf(0.12); swoosh(o, 0, 0.025, 0.9, 4000, 2500, 1, r, (t) => Math.exp(-t * 6)); thump(o, 0, 220, 0.04, 0.6); }
       break;
     case 'kill':
-      // Abschuss: satter Schlag + Swoosh + heller Abschluss mit Hall
-      if (v === 'A') { o = buf(1.0); thump(o, 0, 70, 0.35, 0.9); swoosh(o, 0, 0.3, 0.5, 3000, 400, 1, r, (t) => Math.exp(-t * 3)); soft(o, 0.04, midi(84), midi(84), 0.6, 0.12, 0.003, 0.3); reverb(o, 0.25, 1.3); }
-      else if (v === 'B') { o = buf(1.0); swoosh(o, 0, 0.18, 0.6, 400, 3000, 1, r, (t) => t * t); thump(o, 0.17, 60, 0.4, 1); click(o, 0.17, 0.8, 3000, r, 0.015); shimmer(o, 0.2, 0.6, 0.12, 2000, r); reverb(o, 0.3, 1.3); }
-      else { o = buf(1.1); thump(o, 0, 55, 0.5, 1); soft(o, 0.02, midi(76), midi(76), 0.7, 0.12, 0.005); soft(o, 0.02, midi(83), midi(83), 0.7, 0.08, 0.005); swoosh(o, 0, 0.5, 0.35, 2000, 200, 0.8, r, (t) => Math.exp(-t * 4)); reverb(o, 0.35, 1.5); }
+      // Abschuss: kurz und knackig, Bestätigung
+      if (v === 'A') { o = buf(0.45); thump(o, 0, 90, 0.12, 0.8); click(o, 0, 0.6, 3000, r); pluck(o, 0.03, midi(84), 0.25, 0.35, r, 0.8); pluck(o, 0.09, midi(91), 0.3, 0.3, r, 0.8); reverb(o, 0.12); }
+      else if (v === 'B') { o = buf(0.4); swoosh(o, 0, 0.08, 0.6, 800, 4000, 1.2, r, (t) => t); thump(o, 0.07, 80, 0.12, 0.9); pluck(o, 0.08, midi(88), 0.25, 0.35, r, 0.85); reverb(o, 0.12); }
+      else { o = buf(0.45); thump(o, 0, 100, 0.1, 0.8); swoosh(o, 0, 0.05, 0.6, 3000, 1200, 1, r, (t) => Math.exp(-t * 5)); pluck(o, 0.05, midi(79), 0.2, 0.3, r, 0.8); pluck(o, 0.05, midi(86), 0.25, 0.25, r, 0.8); reverb(o, 0.12); }
       break;
     case 'mateDown':
-      // Teamkamerad am Boden: dumpfer Schlag, gedämpfter fallender Ton
-      if (v === 'A') { o = buf(1.2); thump(o, 0, 65, 0.5, 0.8); pad(o, 0.02, [midi(57), midi(60), midi(64)], 1.0, 0.35, 0.05); soft(o, 0.05, midi(69), midi(62), 0.8, 0.1, 0.02); reverb(o, 0.35, 1.4); }
-      else if (v === 'B') { o = buf(1.1); swoosh(o, 0, 0.6, 0.5, 2500, 200, 1, r, (t) => Math.exp(-t * 2.5)); thump(o, 0, 50, 0.45, 0.8); soft(o, 0.1, midi(64), midi(64), 0.6, 0.06, 0.03); soft(o, 0.1, midi(67), midi(67), 0.6, 0.05, 0.03); reverb(o, 0.3, 1.3); }
-      else { o = buf(1.3); for (const t of [0, 0.32]) thump(o, t, 55, 0.25, 0.7); pad(o, 0.05, [midi(52), midi(55), midi(59)], 1.1, 0.3, 0.04); reverb(o, 0.3, 1.4); }
+      // Teamkamerad am Boden: kurzer, deutlicher Warn-Zweiklang nach unten
+      if (v === 'A') { o = buf(0.5); pluck(o, 0, midi(76), 0.18, 0.4, r, 0.7); pluck(o, 0.13, midi(69), 0.3, 0.4, r, 0.7); thump(o, 0.13, 90, 0.1, 0.4); reverb(o, 0.15); }
+      else if (v === 'B') { o = buf(0.45); soft(o, 0, midi(81), midi(81), 0.1, 0.25, 0.003, 0.4); soft(o, 0.11, midi(74), midi(74), 0.25, 0.25, 0.003, 0.4); swoosh(o, 0.1, 0.15, 0.3, 2000, 500, 1, r, (t) => Math.exp(-t * 4)); reverb(o, 0.15); }
+      else { o = buf(0.5); thump(o, 0, 70, 0.15, 0.6); pluck(o, 0.02, midi(72), 0.14, 0.35, r, 0.6); pluck(o, 0.12, midi(68), 0.14, 0.35, r, 0.6); pluck(o, 0.22, midi(65), 0.25, 0.35, r, 0.6); reverb(o, 0.15); }
       break;
     default:
-      // Sieg: anschwellende Fläche, Schlag, Funkeln
-      if (v === 'A') { o = buf(3); swoosh(o, 0, 0.8, 0.4, 200, 3000, 0.9, r, (t) => t * t); thump(o, 0.78, 55, 0.6, 1); pad(o, 0.78, [midi(60), midi(64), midi(67), midi(72)], 2.1, 0.5, 0.08); shimmer(o, 0.8, 1.6, 0.15, 2500, r); reverb(o, 0.35, 1.6); }
-      else if (v === 'B') { o = buf(3); [[60, 0], [64, 0.18], [67, 0.36], [72, 0.54]].forEach(([m, t]) => soft(o, t, midi(m), midi(m), 1.4, 0.12, 0.01, 0.3)); pad(o, 0.5, [midi(48), midi(55), midi(60), midi(64)], 2.4, 0.4, 0.06); shimmer(o, 0.6, 2, 0.12, 3000, r); reverb(o, 0.4, 1.6); }
-      else { o = buf(3.2); thump(o, 0, 50, 0.6, 1); swoosh(o, 0, 0.6, 0.4, 3500, 300, 0.8, r, (t) => Math.exp(-t * 3)); pad(o, 0, [midi(53), midi(57), midi(60)], 1.0, 0.4, 0.08); pad(o, 0.9, [midi(55), midi(59), midi(62), midi(67)], 2.2, 0.45, 0.09); shimmer(o, 1, 1.8, 0.14, 2800, r); reverb(o, 0.4, 1.6); }
+      // Sieg: schnell und fröhlich
+      if (v === 'A') { o = buf(1.6); [72, 76, 79, 84, 88].forEach((m, i) => pluck(o, i * 0.07, midi(m), 0.5, 0.3, r, 0.85)); [72, 76, 79].forEach((m) => soft(o, 0.36, midi(m), midi(m), 1.0, 0.1, 0.01, 0.3)); shimmer(o, 0.35, 1.0, 0.12, 3000, r); thump(o, 0.35, 80, 0.15, 0.5); reverb(o, 0.25); }
+      else if (v === 'B') { o = buf(1.5); [[67, 0], [72, 0.08], [76, 0.16], [79, 0.24], [76, 0.36], [84, 0.44]].forEach(([m, t]) => pluck(o, t, midi(m), 0.4, 0.3, r, 0.85)); soft(o, 0.44, midi(84), midi(84), 0.8, 0.12, 0.005, 0.3); shimmer(o, 0.45, 0.9, 0.1, 3500, r); reverb(o, 0.25); }
+      else { o = buf(1.4); thump(o, 0, 80, 0.15, 0.6); [[60, 64, 67], [65, 69, 72], [67, 71, 74], [72, 76, 79]].forEach((ch, k) => ch.forEach((m) => pluck(o, k * 0.11, midi(m + 12), k === 3 ? 0.8 : 0.25, 0.18, r, 0.8))); shimmer(o, 0.35, 0.9, 0.12, 3200, r); reverb(o, 0.25); }
   }
   return norm(o!);
 }
