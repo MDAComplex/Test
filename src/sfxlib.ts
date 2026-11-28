@@ -186,7 +186,7 @@ export function renderFx(kind: FxKind, v: FxVar): Float32Array {
       break;
     case 'shield':
       // kurz und sauber: ein einziger aufsteigender, gläserner Swoosh
-      o = buf(0.4); swoosh(o, 0, 0.28, 0.6, 600, 3800, 2, r, (t) => Math.sin(Math.PI * t)); shimmer(o, 0.05, 0.28, 0.2, 2600, r, 2); reverb(o, 0.15);
+      o = buf(0.3); swoosh(o, 0, 0.2, 0.6, 700, 2200, 2, r, (t) => Math.sin(Math.PI * t)); shimmer(o, 0.03, 0.2, 0.2, 2100, r, 0.5); reverb(o, 0.12);
       break;
     case 'medkit':
       // kurz und sauber: ein einzelner Klett-Ratsch mit etwas Stoff
@@ -202,8 +202,12 @@ export function renderFx(kind: FxKind, v: FxVar): Float32Array {
       // Varianten: Klack behalten, nur den tiefen dumpfen Teil weglassen
       // gewählt: nur der Anfang (Greifen + Kratzen), kein Klack
       // kurz und sauber: ein einziges Kratzen des Verschlusses (kein Rascheln davor)
-      o = buf(0.22); scrape(o, 0, 0.12, 0.6, 1800, 3200, r); reverb(o, 0.06);
-      return norm(o, 0.45);
+      // weichere Varianten des Verschluss-Kratzens
+      if (v === 'A') { o = buf(0.22); swoosh(o, 0, 0.13, 0.6, 1300, 2300, 2.5, r, (t) => Math.sin(Math.PI * t)); swoosh(o, 0, 0.13, 0.3, 500, 900, 1.2, r, (t) => Math.sin(Math.PI * t)); reverb(o, 0.08); }
+      else if (v === 'B') { o = buf(0.22); swoosh(o, 0, 0.15, 0.55, 900, 1700, 1.6, r, (t) => Math.pow(Math.sin(Math.PI * t), 1.5)); rustle(o, 0, 0.12, 0.15, r); reverb(o, 0.08); }
+      else if (v === 'C') { o = buf(0.2); scrape(o, 0, 0.12, 0.45, 1400, 2400, r); for (let i = 0; i < o.length; i++) o[i] *= 0.85; let lp = 0; for (let i = 0; i < o.length; i++) { lp += (o[i] - lp) * 0.35; o[i] = lp; } reverb(o, 0.1); }
+      else { o = buf(0.24); swoosh(o, 0, 0.16, 0.5, 1100, 2000, 3, r, (t) => Math.sin(Math.PI * t) * (0.75 + 0.25 * Math.sin(t * 40))); swoosh(o, 0.02, 0.14, 0.25, 400, 700, 1, r, (t) => Math.sin(Math.PI * t)); reverb(o, 0.1); }
+      return norm(o, 0.42);
       break;
     case 'kill':
       // Basis C (Bass-Schlag, fallender Swoosh, heller Ton), ohne schrilles Pfeifen
