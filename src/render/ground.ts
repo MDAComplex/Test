@@ -133,7 +133,7 @@ export function buildGround(map: MapData, mat: (c: number, lift: number) => THRE
     for (let yy = -f.h / 2 + 34; yy < f.h / 2 - 20; yy += 38) put('fieldRow', 0xcfae52, 3, rect(f.x, f.y + yy, f.w - 40, 9, Y.field + 0.002, 4));
   }
   // Flussufer: gleichmäßiger Sandstreifen entlang des Wassers (gleiche Kurve wie das Wasser)
-  put('bank', 0xecd59a, 0, ribbon(smooth(map.river.pts, 30), map.river.width + 16 + 64, 0.006));
+  put('bank', 0xecd59a, -1, ribbon(smooth(map.river.pts, 30), map.river.width + 16 + 64, 0.006));
   // Erdwege (Rand etwas dunkler)
   for (const rd of map.roads) {
     if (!rd.dirt) continue;

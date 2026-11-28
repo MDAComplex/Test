@@ -964,7 +964,7 @@ export class Renderer {
       const gmat = (c: number, lift: number) => {
         const k = c + ':' + lift;
         let m = gm.get(k);
-        if (!m) { m = new THREE.MeshToonMaterial({ color: c, gradientMap: this.gradient, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 - lift, polygonOffsetUnits: -2 - lift * 2 }); gm.set(k, m); this.perRound.push(m); }
+        if (!m) { m = new THREE.MeshToonMaterial({ color: c, gradientMap: this.gradient, side: THREE.DoubleSide, polygonOffset: lift >= 0, polygonOffsetFactor: -1 - lift, polygonOffsetUnits: -2 - lift * 2 }); gm.set(k, m); this.perRound.push(m); }
         return m;
       };
       const gb = buildGround(game.map, gmat);
