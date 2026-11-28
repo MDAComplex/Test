@@ -1,0 +1,60 @@
+{
+  "name": "zone-rush",
+  "productName": "Zone Rush",
+  "version": "1.0.0",
+  "description": "Zone Rush - Battle Royale",
+  "main": "main.cjs",
+  "author": "Zone Rush",
+  "license": "UNLICENSED",
+  "build": {
+    "appId": "com.zonerush.game",
+    "productName": "Zone Rush",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.cjs",
+      "splash.html",
+      "logo.png",
+      "game/**/*",
+      "build/icon.png"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Zone Rush",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/uninstallerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp",
+      "artifactName": "ZoneRush-Setup-${version}.exe",
+      "language": "1031"
+    },
+    "afterPack": "./afterPack.mjs"
+  },
+  "scripts": {
+    "dist": "electron-builder --win --x64"
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8",
+    "pe-library": "^1.0.1",
+    "resedit": "^2.0.3"
+  }
+}
