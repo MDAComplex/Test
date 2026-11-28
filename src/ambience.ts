@@ -2,7 +2,7 @@
  * Biom-Atmosphären: werden einmal als Schleife (Samples) berechnet und dann im Spiel geloopt.
  * Nur Instrumente und Naturgeräusche, kein Gesang. Alles bewusst leise und dezent.
  */
-export type AmbKind = 'grove' | 'grove2' | 'grove3' | 'grove4' | 'beach' | 'forest' | 'snow' | 'snow2' | 'snow3' | 'snow4' | 'desert' | 'desert2' | 'desert3' | 'desert4';
+export type AmbKind = 'grove' | 'grove2' | 'grove3' | 'grove4' | 'grove5' | 'grove6' | 'grove7' | 'grove8' | 'beach' | 'forest' | 'snow' | 'snow2' | 'snow3' | 'snow4' | 'desert' | 'desert2' | 'desert3' | 'desert4';
 export const SR = 22050;
 export const LOOP_S = 32;
 
@@ -102,7 +102,43 @@ export function renderAmbience(kind: AmbKind): { L: Float32Array; R: Float32Arra
     for (let i = 0; i < N; i++) { const t = i / N; w[i] *= 0.6 + 0.4 * Math.sin(t * Math.PI * 2 * slow) * Math.sin(t * Math.PI * 2 * (slow + 1) + 1); }
     b.add(w, 0, vol, -0.2); b.add(w.slice().reverse(), 0, vol * 0.8, 0.2);
   };
-  if (kind === 'grove3' || kind === 'grove4') {
+  if (kind === 'grove5' || kind === 'grove6' || kind === 'grove7' || kind === 'grove8') {
+    const sc = [62, 63, 67, 69, 70, 74, 75, 79, 81, 82, 86];
+    const clack = () => { const o = new Float32Array(0.25 * SR | 0); for (let i = 0; i < o.length; i++) { const t = i / SR; o[i] = (Math.sin(t * 2 * Math.PI * 900) * 0.6 + Math.sin(t * 2 * Math.PI * 1430) * 0.4) * Math.exp(-t * 40); } return o; };
+    const gong = () => { const o = new Float32Array(8 * SR); for (let i = 0; i < o.length; i++) { const t = i / SR; o[i] = (Math.sin(t * 2 * Math.PI * 73) + Math.sin(t * 2 * Math.PI * 146.7) * 0.5 + Math.sin(t * 2 * Math.PI * 221) * 0.3 + Math.sin(t * 2 * Math.PI * 312) * 0.15) * Math.exp(-t * 0.45) * (1 + 0.15 * Math.sin(t * 2 * Math.PI * 1.3)) * Math.min(1, i / 400); } return o; };
+    const stream = (vol: number) => { const w = noise(N, r, 0.35, 0.08); for (let i = 0; i < N; i++) w[i] *= 0.7 + 0.3 * Math.sin(i / SR * 3.1) * Math.sin(i / SR * 1.7); b.add(w, 0, vol, -0.3); };
+    if (kind === 'grove5') {
+      // Garten am Wasser: langsame Koto-Töne, Bachplätschern, Bambus-Wasserspiel klackt, Vögel
+      stream(0.05);
+      const pat = [0, 2, 4, -1, 3, -1, 2, -1, 5, 4, -1, 2, 1, -1, -1, -1];
+      for (let i = 0, t = 0; t < LOOP_S - 2; i++, t += 0.9) { const st = pat[i % 16]; if (st >= 0) b.add(pluck(midi(sc[st]), 3, r, 0.998, 0.3), at(t), 0.28, (st - 3) * 0.12); }
+      for (const t of [7, 23]) b.add(clack(), at(t), 0.12, 0.5);
+      for (let t = 2; t < LOOP_S - 1; t += 3 + r() * 4) b.add(bird(r), at(t), 0.03, r() - 0.5);
+    } else if (kind === 'grove6') {
+      // Tempel: Shakuhachi solo mit Atem, tiefe Tempelglocke, leiser Wind
+      windBed(0.04, 0.02, 2);
+      b.add(gong(), at(0.2), 0.22, 0); b.add(gong(), at(16), 0.18, 0);
+      for (const [t, st, d] of [[2, 5, 4.5], [7.5, 4, 3], [11, 6, 4.5], [18, 5, 3.5], [22.5, 3, 4], [27, 4, 4]] as const) b.add(flute(midi(sc[st]), d, r, 0.5), at(t), 0.22, 0.15);
+    } else if (kind === 'grove7') {
+      // Fest-Stimmung (leise): hohe Shinobue-Flöte, Koto-Begleitung, Taiko und Holzklappern im Takt
+      const beat = 0.42;
+      const mel = [7, 8, 7, 5, 4, -1, 5, 7, 8, 9, 8, 7, 5, -1, 4, -1];
+      for (let i = 0, t = 0; t < LOOP_S - 1.5; i++, t += beat) {
+        const m = mel[i % 16]; if (m >= 0) b.add(flute(midi(sc[m] + 12), beat * 1.6, r, 0.25), at(t), 0.1, 0.25);
+        if (i % 2 === 0) b.add(pluck(midi(sc[(i / 2) % 4 === 0 ? 0 : 2] - 12), 1.2, r, 0.99, 0.6), at(t), 0.16, -0.25);
+      }
+      const taiko: number[] = []; for (let i = 0; i < 0.5 * SR; i++) { const t = i / SR; taiko.push(Math.sin(t * Math.PI * 2 * (85 - t * 50)) * Math.exp(-t * 9)); }
+      const tk = Float32Array.from(taiko);
+      for (let t = 0; t < LOOP_S - 0.5; t += beat * 4) { b.add(tk, at(t), 0.16, 0); b.add(tk, at(t + beat * 2.5), 0.08, 0); b.add(clack(), at(t + beat * 1), 0.04, 0.4); b.add(clack(), at(t + beat * 3), 0.04, -0.4); }
+    } else {
+      // Zen-Garten: sehr ruhig, Windspiel, vereinzelte Koto-Flageoletts, Bach ganz leise
+      stream(0.03); windBed(0.025, 0.02, 2);
+      for (let t = 1, i = 0; t < LOOP_S - 2; t += 2.4 + r() * 1.6, i++) b.add(bell(midi(sc[4 + (i * 3) % 6] + 12), 3, 1.0, [[1, 1], [2, 0.25], [3, 0.08]]), at(t), 0.07, Math.sin(i) * 0.5);
+      for (let t = 0.5; t < LOOP_S - 1; t += 1.2 + r() * 2.5) b.add(bell(midi(sc[8 + Math.floor(r() * 3)] + 12), 2, 1.6, [[1, 1], [2.4, 0.4], [4.1, 0.15]]), at(t), 0.035, 0.6);
+      b.add(gong(), at(12), 0.07, 0);
+    }
+    reverb(b, 0.45);
+  } else if (kind === 'grove3' || kind === 'grove4') {
     // Japanischer: Shamisen-artige Zupfer (hart angeschlagen), Shakuhachi im Vordergrund, Windspiel (Fūrin), leise Taiko
     const sc = kind === 'grove3' ? [64, 65, 69, 71, 72, 76, 77, 81, 83] : [62, 63, 67, 69, 70, 74, 75, 79, 81];
     windBed(0.03, 0.02, 2);
