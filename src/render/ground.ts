@@ -148,6 +148,8 @@ export function buildGround(map: MapData, mat: (c: number, lift: number) => THRE
       acc += seg;
       if (acc < 29) continue;
       acc = 0;
+      // erst hinter dem Tempelsockel beginnen
+      if (Math.hypot(b.x - rd.pts[0].x, b.y - rd.pts[0].y) < 125) continue;
       const nx = -Math.sin(ang), ny = Math.cos(ang);
       put(k % 2 ? 'slabB' : 'slabA', k % 2 ? 0xebe5d6 : 0xf4efe3, 5, rect(b.x, b.y, 26, 72, Y.dirt, 0, ang));
       for (const sd of [-1, 1]) put('slabEdge', 0x9a948a, 4, rect(b.x + nx * 42 * sd, b.y + ny * 42 * sd, 30, 5, Y.dirt - 0.001, 0, ang));

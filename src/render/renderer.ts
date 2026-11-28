@@ -628,7 +628,7 @@ export class Renderer {
       c.lineCap = 'round';
       c.lineJoin = 'round';
       c.strokeStyle = '#5cd3dc';
-      c.lineWidth = (rv.width + 40) * k;
+      c.lineWidth = (rv.width - 10) * k;
       c.beginPath();
       rv.pts.forEach((pt, i) => (i ? c.lineTo(pt.x * k, pt.y * k) : c.moveTo(pt.x * k, pt.y * k)));
       c.stroke();
@@ -1458,7 +1458,12 @@ export class Renderer {
         const nx = -tg.z, nz = tg.x;
         // hinter der Küste fällt das Wasser sanft auf Meereshöhe ab
         const y = ed >= 0 ? 0.05 : 0.05 - Math.min(1, -ed / 3) * 0.43;
-        pos.push(p.x + nx * half, y, p.z + nz * half, p.x - nx * half, y, p.z - nz * half);
+        // kurz vor der Küste weitet sich der Fluss trichterförmig zum Meer
+        // je Seite eigener Küstenabstand: die Seite, die zuerst die Küste erreicht, weitet sich zuerst
+        const edAt = (x: number, z: number) => { const dx = x / S - ISLAND.x, dy = z / S - ISLAND.y; return (landRadius(Math.atan2(dy, dx)) - Math.hypot(dx, dy)) * S; };
+        const fl = (e: number) => 1 + Math.min(1, Math.max(0, (8 - e) / 14)) ** 1.6 * 1.1;
+        const hwL = half * fl(edAt(p.x + nx * half, p.z + nz * half)), hwR = half * fl(edAt(p.x - nx * half, p.z - nz * half));
+        pos.push(p.x + nx * hwL, y, p.z + nz * hwL, p.x - nx * hwR, y, p.z - nz * hwR);
         edge.push(ed, ed);
         uv.push(along, 0, along, 1);
         if (count > 0) { const a = (count - 1) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
@@ -1495,7 +1500,7 @@ export class Renderer {
             // Mündung: gleiche Farbe wie das flache Meer an der Küste
             col = mix(col, vec3(0.36, 0.83, 0.86), mouth);
             // über dem Meer weich ins Flachwasser ausblenden
-            float a = 1.0 - smoothstep(1.0, 8.0, -vEdge);
+            float a = 1.0 - smoothstep(-1.0, 9.0, -vEdge);
             gl_FragColor = vec4(col, a);
           }`,
       });
