@@ -1222,10 +1222,31 @@ export class Hud {
         if (o.hide) { g.fillStyle = '#c8673e'; g.beginPath(); g.arc(o.x * k, o.y * k, r, 0, 7); g.fill(); continue; }
         g.fillStyle = '#8e949c'; g.beginPath(); g.arc(o.x * k, o.y * k, r, 0, 7); g.fill();
         if (big) { g.fillStyle = '#b9bec5'; g.beginPath(); g.arc(o.x * k - r * 0.3, o.y * k - r * 0.3, r * 0.5, 0, 7); g.fill(); }
-      } else if (big && (o.kind === 'tree' || o.kind === 'bush')) {
-        const r = Math.max(2.2 * q, o.r * k * (o.kind === 'tree' ? 2.6 : 1.1));
+      } else if (big && o.kind === 'tree') {
+        // Baumart wie im Spiel: Kirsche rosa, Tanne (im Schnee mit weißer Spitze), Kaktus, Palme, Laubbaum
+        let reg = '', bd = Infinity;
+        for (const rg of map.regions) { const d = Math.hypot(rg.x - o.x, rg.y - o.y) / rg.r; if (d < 0.95 && d < bd) { bd = d; reg = rg.kind; } }
+        const hsh = Math.abs(Math.sin(o.x * 12.9898 + o.y * 78.233) * 43758.5453) % 1;
+        const x = o.x * k, y = o.y * k, r = Math.max(2.2 * q, o.r * k * 2.6);
+        g.fillStyle = 'rgba(0,0,0,0.18)'; g.beginPath(); g.arc(x + r * 0.3, y + r * 0.3, r * 0.9, 0, 7); g.fill();
+        if (reg === 'snow' || (reg === 'forest' && hsh < 0.55)) {
+          const star = (rr: number, col: string) => { g.fillStyle = col; g.beginPath(); for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2 - Math.PI / 2, d = i % 2 ? rr * 0.5 : rr; i ? g.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d) : g.moveTo(x + Math.cos(a) * d, y + Math.sin(a) * d); } g.closePath(); g.fill(); };
+          star(r * 1.05, '#1f6a3a'); star(r * 0.62, '#2f7a46');
+          if (reg === 'snow') { g.fillStyle = '#f4f8fc'; g.beginPath(); g.arc(x, y, r * 0.3, 0, 7); g.fill(); }
+        } else if (reg === 'desert') {
+          g.fillStyle = '#4f9a52'; g.fillRect(x - r * 0.18, y - r * 0.7, r * 0.36, r * 1.4); g.fillRect(x - r * 0.6, y - r * 0.2, r * 0.42, r * 0.22); g.fillRect(x + r * 0.2, y - r * 0.45, r * 0.42, r * 0.22);
+        } else if (reg === 'beach') {
+          g.strokeStyle = '#3f9a45'; g.lineWidth = r * 0.35; g.lineCap = 'round';
+          for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + hsh; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); g.stroke(); }
+          g.fillStyle = '#8a5a36'; g.beginPath(); g.arc(x, y, r * 0.22, 0, 7); g.fill();
+        } else {
+          g.fillStyle = reg === 'grove' ? (hsh < 0.5 ? '#f4a3c4' : '#ffc2da') : '#2f7d33'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+          g.fillStyle = 'rgba(255,255,255,0.2)'; g.beginPath(); g.arc(x - r * 0.3, y - r * 0.3, r * 0.45, 0, 7); g.fill();
+        }
+      } else if (big && o.kind === 'bush') {
+        const r = Math.max(2.2 * q, o.r * k * 1.1);
         g.fillStyle = 'rgba(0,0,0,0.18)'; g.beginPath(); g.arc(o.x * k + r * 0.3, o.y * k + r * 0.3, r, 0, 7); g.fill();
-        g.fillStyle = o.kind === 'tree' ? '#2f7d33' : '#4f9f3c'; g.beginPath(); g.arc(o.x * k, o.y * k, r, 0, 7); g.fill();
+        g.fillStyle = '#4f9f3c'; g.beginPath(); g.arc(o.x * k, o.y * k, r, 0, 7); g.fill();
         g.fillStyle = 'rgba(255,255,255,0.18)'; g.beginPath(); g.arc(o.x * k - r * 0.3, o.y * k - r * 0.3, r * 0.45, 0, 7); g.fill();
       }
     }

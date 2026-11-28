@@ -362,7 +362,7 @@ export class Renderer {
       dropStripe: toon(0xff8a1e),
       rocketBody: toon(0x6b7a3a),
       mateRing: new THREE.MeshBasicMaterial({ color: 0x4aa8ff, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }),
-      playerRing: new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false, depthTest: false }),
+      playerRing: new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false }),
       crateGlow: basicT(0xffd54a, 0.4),
       chestGlow: basicT(0xffc24a, 0.22),
       dropGlow: basicT(0xff8a1e, 0.25),
@@ -696,6 +696,7 @@ export class Renderer {
       ring.rotation.x = -Math.PI / 2;
       ring.position.y = 0.13;
       ring.scale.setScalar(1.1);
+      ring.name = 'mateRing';
       root.add(ring);
     }
     const shadow = new THREE.Mesh(this.g.circle, this.m.shadow);
@@ -1794,8 +1795,7 @@ export class Renderer {
 
     this.buildPlane(world);
 
-    this.playerRing = flat(add(this.g.ring, this.m.playerRing, 0, 0.06, 0, 1.15, 1.15, 1));
-    this.playerRing.renderOrder = 6;
+    this.playerRing = flat(add(this.g.ring, this.m.playerRing, 0, 0.11, 0, 1.15, 1.15, 1));
     this.playerRing.receiveShadow = false;
   }
 
@@ -2233,6 +2233,9 @@ export class Renderer {
     if (v.root.visible && !f.isPlayer && me.phase === 'fall' && me.z > CHUTE_Z && f.phase === 'fall'
       && this.camera.position.distanceTo(new THREE.Vector3(f.x * S, f.z * S, f.y * S)) < 13) v.root.visible = false;
     if (f.isPlayer) this.setGhost(v.root, f.alive && f.phase === 'ground' && f.inBush);
+    // Teamring erst am Boden (nicht in der Luft)
+    const mr = v.root.getObjectByName('mateRing');
+    if (mr) { mr.visible = f.phase === 'ground'; mr.position.y = 0.13 - f.z * S; }
     v.root.position.set(f.x * S, f.z * S, f.y * S);
     const speed = Math.hypot(f.vx, f.vy);
     const falling = f.phase === 'fall';
