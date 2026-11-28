@@ -134,7 +134,8 @@ export class Sfx {
     }
     if (this.windN) {
       const t = c.currentTime;
-      this.windN.g.gain.setTargetAtTime(this.enabled ? level * 0.55 : 0, t, 0.15);
+      // Freifall dezenter (vorher 0.55)
+      this.windN.g.gain.setTargetAtTime(this.enabled ? level * 0.22 : 0, t, 0.15);
       this.windN.f.frequency.setTargetAtTime(320 + bright * 900, t, 0.2);
       if (level <= 0) {
         const w = this.windN;
@@ -151,7 +152,7 @@ export class Sfx {
     const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.9;
     f.frequency.setValueAtTime(250, t); f.frequency.exponentialRampToValueAtTime(2400, t + 0.6);
     const g = c.createGain();
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.6, t + 0.25); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3, t + 0.25); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
     src.connect(f).connect(g).connect(this.master);
     src.start(t, 0, 1);
   }
