@@ -510,6 +510,7 @@ export class Renderer {
   private propRoofs: { mesh: THREE.Object3D; x: number; y: number; w: number; h: number }[] = [];
   // Wetter je Biom (Schnee, Blüten) und Fußspuren im Schnee
   private weather: { pts: THREE.Points; mat: THREE.PointsMaterial; vel: Float32Array; kind: string; a: number } | null = null;
+  private rain: { lines: THREE.LineSegments; mat: THREE.LineBasicMaterial; a: number } | null = null;
   private steps: { mesh: THREE.InstancedMesh; age: Float32Array; next: number; last: Map<number, { x: number; y: number; side: number }> } | null = null;
   private boxMat(c: number) {
     let m = this.boxMats.get(c);
@@ -991,6 +992,15 @@ export class Renderer {
       world.add(pts);
       this.perRound.push(g, mat);
       this.weather = { pts, mat, vel, kind: '', a: 0 };
+      // Nieselregen im Sturm (außerhalb der Zone): eigene Linien, läuft unabhängig von Schnee und Blüten
+      const RN = 600, rp = new Float32Array(RN * 6);
+      for (let i = 0; i < RN; i++) { const x = (Math.random() - 0.5) * 80, y = Math.random() * 30, z = (Math.random() - 0.5) * 80; rp.set([x, y, z, x + 0.15, y + 0.9, z + 0.05], i * 6); }
+      const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.BufferAttribute(rp, 3));
+      const rm = new THREE.LineBasicMaterial({ color: 0xcfe0f5, transparent: true, opacity: 0, depthWrite: false });
+      const lines = new THREE.LineSegments(rg, rm); lines.frustumCulled = false; lines.visible = false;
+      world.add(lines);
+      this.perRound.push(rg, rm);
+      this.rain = { lines, mat: rm, a: 0 };
       const sg = new THREE.CircleGeometry(0.16, 8).rotateX(-Math.PI / 2); sg.scale(1, 1, 1.6);
       const sm = new THREE.MeshBasicMaterial({ color: 0xbccbdb, transparent: true, opacity: 0.8, depthWrite: false });
       const mesh = new THREE.InstancedMesh(sg, sm, 260); mesh.frustumCulled = false; mesh.renderOrder = 1;
@@ -2748,6 +2758,26 @@ export class Renderer {
         arr[i * 3] = x; arr[i * 3 + 1] = y; arr[i * 3 + 2] = z;
       }
       pos.needsUpdate = true;
+    }
+    // Nieselregen, solange man außerhalb der Zone ist
+    const rn = this.rain;
+    if (rn) {
+      const zc = game.zoneCur, storm = spec.phase !== 'plane' && Math.hypot(spec.x - zc.x, spec.y - zc.y) > zc.r;
+      rn.a = Math.max(0, Math.min(1, rn.a + (storm ? dt : -dt) * 1.2));
+      rn.mat.opacity = rn.a * 0.55;
+      rn.lines.visible = rn.a > 0.01;
+      if (rn.lines.visible) {
+        const pos = rn.lines.geometry.getAttribute('position') as THREE.BufferAttribute, arr = pos.array as Float32Array;
+        const cx = this.camTarget.x, cz = this.camTarget.z;
+        for (let i = 0; i < arr.length; i += 6) {
+          let x = arr[i] - dt * 2.2, y = arr[i + 1] - dt * 22, z = arr[i + 2] - dt * 0.7;
+          if (y < 0) { y += 30; }
+          if (x - cx > 40) x -= 80; else if (x - cx < -40) x += 80;
+          if (z - cz > 40) z -= 80; else if (z - cz < -40) z += 80;
+          arr[i] = x; arr[i + 1] = y; arr[i + 2] = z; arr[i + 3] = x + 0.1; arr[i + 4] = y + 0.9; arr[i + 5] = z + 0.03;
+        }
+        pos.needsUpdate = true;
+      }
     }
     // Licht: im Schnee etwas kühler
     const cool = w.kind === 'snow' ? w.a : 0;
