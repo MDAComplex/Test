@@ -186,6 +186,22 @@ export function renderFx(kind: FxKind, v: FxVar): Float32Array {
           supersaw(o, b0, ch.map((x) => midi(root + 24 + x)), 4 * bt, 0.3, 1800, 0.05, 0.3);
         }
       }
+      // E-Gitarre: verzerrte Powerchords (Grundton, Quinte, Oktave), gedämpfte Achtel, am Taktanfang offen klingend
+      {
+        const g = new Float32Array(o.length);
+        for (let bar = 0; bar < bars; bar++) {
+          const rt = root + 12 + prog[bar][0], b0 = st + bar * 4 * bt;
+          for (let e8 = 0; e8 < 8; e8++) {
+            const t = b0 + e8 * bt / 2, open = e8 === 0 || e8 === 3 || e8 === 6, d = open ? bt * 1.2 : bt * 0.22;
+            for (const iv of [0, 7, 12]) pluck(g, t + iv * 0.002, midi(rt + iv), d, open ? 0.5 : 0.35, r, open ? 0.55 : 0.3);
+          }
+        }
+        // Schlussakkord offen ausklingen lassen
+        for (const iv of [0, 7, 12]) pluck(g, st + len + iv * 0.004, midi(root + 12 + iv), 2, 0.5, r, 0.5);
+        // Verzerrung + leichter Tiefpass (Amp-Klang)
+        let lp = 0;
+        for (let i = 0; i < g.length; i++) { lp += (Math.tanh(g[i] * 6) - lp) * 0.35; o[i] += lp * 0.22; }
+      }
       if (A) pump(o, st, st + len, bt, 0.5);
       // Hook-Melodie (heller Lead + Zupfer)
       for (let bar = 0; bar < bars; bar++) hook.forEach((x, i) => { if (x >= 0) { const t = st + bar * 4 * bt + i * bt / 4; supersaw(o, t, [midi(root + 24 + x)], bt * 0.3, 0.3, 4200, 0.003, 0.06); pluck(o, t, midi(root + 36 + x), bt * 0.3, 0.08, r, 0.9); } });
