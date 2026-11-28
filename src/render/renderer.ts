@@ -1017,7 +1017,7 @@ export class Renderer {
     this.perRound.push(logTex);
     const STY: Record<string, { walls: number[]; roofs: number[]; trim?: number }> = {
       normal: { walls: C.walls, roofs: C.roofs }, shop: { walls: C.walls, roofs: C.roofs },
-      hall: { walls: [0xefe6d6], roofs: [0x4a5a78], trim: 0xb8a68a },
+      hall: { walls: [0xf3ede0], roofs: [0x3d5280], trim: 0xd8cfbb },
       snow: { walls: [0xe9eef3, 0xf3e6d6, 0xdfe8ef], roofs: [0xb8433a, 0x3d6fae, 0x5b6b7a] },
       west: { walls: [0xc89a62, 0xd8b07a, 0xb98a55], roofs: [0x8a5a36, 0x9c6a42] , trim: 0x6e4424 },
       jp: { walls: [0xf6eedc, 0xf3e8d2], roofs: [0x3a3f4a, 0x4a3a3a], trim: 0x4a2e1e },
@@ -1150,12 +1150,13 @@ export class Renderer {
       if (st === 'hall') {
         // Uhrturm auf dem Rathaus
         const tw = 4.2, base = WALL_H + 0.2, top = base + 9;
-        const clockW = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: this.gradient }), clockB = new THREE.MeshToonMaterial({ color: 0x22232b, gradientMap: this.gradient });
-        this.perRound.push(clockW, clockB);
+        const clockG = new THREE.MeshToonMaterial({ color: 0xc9a24a, gradientMap: this.gradient }), clockW = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: this.gradient }), clockB = new THREE.MeshToonMaterial({ color: 0x22232b, gradientMap: this.gradient });
+        this.perRound.push(clockW, clockB, clockG);
         add(this.g.box, upperWall, 0, (base + top) / 2, 0, tw, top - base, tw, roof);
         add(this.g.box, trimMat, 0, top, 0, tw + 0.5, 0.35, tw + 0.5, roof);
         for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-          const c = add(this.g.circle, clockW, nx * (tw / 2 + 0.03), top - 1.8, nz * (tw / 2 + 0.03), 1.3, 1.3, 1, roof);
+          const rim = add(this.g.circle, clockG, nx * (tw / 2 + 0.02), top - 1.8, nz * (tw / 2 + 0.02), 1.45, 1.45, 1, roof); rim.rotation.y = Math.atan2(nx, nz);
+          const c = add(this.g.circle, clockW, nx * (tw / 2 + 0.04), top - 1.8, nz * (tw / 2 + 0.03), 1.3, 1.3, 1, roof);
           c.rotation.y = Math.atan2(nx, nz);
           const hand = add(this.g.box, clockB, nx * (tw / 2 + 0.08), top - 1.5, nz * (tw / 2 + 0.08), nz ? 0.12 : 0.04, 0.8, nx ? 0.12 : 0.04, roof);
           hand.position.y = top - 1.45;
@@ -1163,8 +1164,8 @@ export class Renderer {
           hand2.position.x += nz ? 0.25 : 0; hand2.position.z += nx ? 0.25 : 0;
         }
         add(this.cone4, roofMat, 0, top + 0.17 + 1.6, 0, tw * 0.8, 3.2, tw * 0.8, roof).rotation.y = Math.PI / 4;
-        add(this.g.blob, clockW, 0, top + 3.6, 0, 0.3, 0.3, 0.3, roof);
-        mats.push(upperWall, clockW, clockB);
+        add(this.g.blob, clockG, 0, top + 3.6, 0, 0.35, 0.35, 0.35, roof);
+        mats.push(upperWall, clockW, clockB, clockG);
       }
       roof.position.set(h.x * S, 0, h.y * S);
       world.add(roof);

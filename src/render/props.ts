@@ -502,6 +502,29 @@ export function buildProps(map: MapData, ctx: PropCtx) {
         b.box(0xd23a2a, 10.0, 0.3, 0.4, 0, 3.7, 0); b.box(0xd23a2a, 0.3, 1.0, 0.35, 0, 4.2, 0);
         break;
       }
+      case 'portal': {
+        // Säulenportal: vier weiße Säulen, Gebälk, Dreiecksgiebel mit blauem Dach (p.y = Hauswand)
+        b.at(p.x, p.y);
+        const zc = 4.25;
+        for (const dx of [-10, -4.75, 4.75, 10]) { b.box(0xe9e2d2, 0.9, 0.25, 0.9, dx, 0.13, zc); b.cyl(0xffffff, 0.42, 3.6, dx, 2.05, zc, 14); b.box(0xe9e2d2, 0.95, 0.25, 0.95, dx, 3.95, zc); }
+        b.box(0xf3ede0, 22.4, 0.6, 5.2, 0, 4.35, zc / 2 + 0.2);
+        b.box(0xd8cfbb, 22.8, 0.2, 5.5, 0, 4.72, zc / 2 + 0.2);
+        b.geo(prism(), 0xf3ede0, 0, 4.82, zc / 2 + 0.2, 5.2, 2.6, 22.4, 0, Math.PI / 2, 0);
+        b.geo(prism(), 0x3d5280, 0, 4.95, zc / 2 + 0.1, 5.6, 2.75, 23.2, 0, Math.PI / 2, 0);
+        b.geo(new THREE.CircleGeometry(0.7, 20), 0xffc93c, 0, 5.8, zc + 0.33);
+        break;
+      }
+      case 'flag': {
+        b.at(p.x, p.y);
+        b.cyl(0xdfe3e8, 0.08, 7.5, 0, 3.75, 0, 8); b.sph(0xffc93c, 0.15, 0, 7.6, 0);
+        const { g } = group(p.x, p.y);
+        const fl = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 1.2, 8, 1), new THREE.MeshToonMaterial({ color: p.c ?? K.red, side: THREE.DoubleSide }));
+        ctx.dispose.push(fl.material as Mat, fl.geometry);
+        fl.geometry.translate(1.0, 0, 0); fl.position.y = 6.8; g.add(fl);
+        const fp = fl.geometry.attributes.position as THREE.BufferAttribute, base = Float32Array.from(fp.array as Float32Array);
+        ctx.anims.push((t) => { for (let i = 0; i < fp.count; i++) { const x = base[i * 3]; fp.setZ(i, Math.sin(t * 4 + x * 2.5) * 0.12 * x); } fp.needsUpdate = true; });
+        break;
+      }
       case 'pillar':
         b.at(p.x, p.y);
         b.box(K.stone, 0.9, 0.3, 0.9, 0, 0.15, 0); b.cyl(0xc8382a, 0.32, 3.2, 0, 1.9, 0, 12); b.box(K.woodD, 0.75, 0.25, 0.75, 0, 3.55, 0);

@@ -537,6 +537,12 @@ function buildLayout() {
     // zwei Eingänge: zum Platz (Süden) und hinten (Norden)
     addHouse(hall, 440, false, 'hall', true, false, [0, 1]);
     prop('clocktower', hall.x, hall.y, { s: 440 });
+    // Säulenportal vor dem Eingang zum Platz (ohne Treppen), Säulen neben der Tür, Fahnen links und rechts
+    const py = hall.y + 220 + 85;
+    prop('portal', hall.x, hall.y + 220, { s: 1 });
+    for (const dx of [-200, -95, 95, 200]) obstacles.push({ kind: 'box', x: hall.x + dx, y: py, w: 24, h: 24, r: 0, hide: true });
+    prop('flag', hall.x - 300, py + 60, { c: 0xe2574c });
+    prop('flag', hall.x + 300, py + 60, { c: 0x3d8cf0 });
     // Läden direkt am Platz: Markise über der Tür, Tische mit Sonnenschirmen davor
     const shopRing = PLAZA_R + 320;
     let cafeDone = false;
