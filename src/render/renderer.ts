@@ -1474,7 +1474,8 @@ export class Renderer {
         // je Seite eigener Küstenabstand: die Seite, die zuerst die Küste erreicht, weitet sich zuerst
         const edAt = (x: number, z: number) => { const dx = x / S - ISLAND.x, dy = z / S - ISLAND.y; return (landRadius(Math.atan2(dy, dx)) - Math.hypot(dx, dy)) * S; };
         const fl = (e: number) => 1 + Math.min(1, Math.max(0, (8 - e) / 14)) ** 1.6 * 1.1;
-        const hwL = half * fl(edAt(p.x + nx * half, p.z + nz * half)), hwR = half * fl(edAt(p.x - nx * half, p.z - nz * half));
+        void fl; void edAt;
+        const hwL = half, hwR = half;
         pos.push(p.x + nx * hwL, y, p.z + nz * hwL, p.x - nx * hwR, y, p.z - nz * hwR);
         edge.push(ed, ed);
         uv.push(along, 0, along, 1);
@@ -1490,11 +1491,15 @@ export class Renderer {
         side: THREE.DoubleSide,
         transparent: true,
         depthWrite: false,
-        uniforms: { uT: this.windTime },
-        vertexShader: `attribute float aEdge; varying vec2 vUv; varying float vEdge; void main(){ vUv = uv; vEdge = aEdge; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-        fragmentShader: `uniform float uT; varying vec2 vUv;
+        uniforms: { uT: this.windTime, uIsl: { value: new THREE.Vector3(ISLAND.x * S, ISLAND.y * S, ISLAND.r * S) } },
+        vertexShader: `attribute float aEdge; varying vec2 vUv; varying float vEdge; varying vec2 vXZ; void main(){ vUv = uv; vEdge = aEdge; vec4 w = modelMatrix * vec4(position,1.0); vXZ = w.xz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+        fragmentShader: `uniform float uT; uniform vec3 uIsl; varying vec2 vUv; varying vec2 vXZ;
           varying float vEdge;
           void main(){
+            // Küstenabstand pro Pixel (gleiche Inselform wie das Meer): saubere, geschwungene Mündung
+            vec2 q = vXZ - uIsl.xy; float an = atan(q.y, q.x);
+            float R = uIsl.z * (1.0 + sin(an * 3.0 + 13.3) * 0.08 + sin(an * 5.0 + 11.9) * 0.048 + sin(an * 11.0 + 1.3) * 0.02);
+            float vEdgeP = R - length(q);
             float u = vUv.x, v = vUv.y;
             float edge = abs(v - 0.5) * 2.0;
             vec3 deep = vec3(0.13, 0.47, 0.74), shallow = vec3(0.38, 0.8, 0.86);
@@ -1506,13 +1511,13 @@ export class Renderer {
             // Schaum am Ufer
             float foam = smoothstep(0.8, 0.96, edge) * (0.65 + 0.35 * sin(u * 2.3 - uT * 2.6));
             // Mündung: zur Küste hin heller und flacher, Ufer-Schaum verschwindet, dann weich ausblenden
-            float mouth = 1.0 - smoothstep(-1.0, 6.0, vEdge);
+            float mouth = 1.0 - smoothstep(-1.0, 6.0, vEdgeP);
             foam *= 1.0 - mouth;
             col = mix(col, vec3(0.95, 0.98, 1.0), foam);
             // Mündung: gleiche Farbe wie das flache Meer an der Küste
             col = mix(col, vec3(0.36, 0.83, 0.86), mouth);
             // über dem Meer weich ins Flachwasser ausblenden
-            float a = 1.0 - smoothstep(-1.0, 9.0, -vEdge);
+            float a = 1.0 - smoothstep(0.0, 5.0, -vEdgeP);
             gl_FragColor = vec4(col, a);
           }`,
       });
