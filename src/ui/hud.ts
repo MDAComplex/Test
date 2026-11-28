@@ -1199,17 +1199,19 @@ export class Hud {
     g.fillStyle = '#7fc8ee'; g.beginPath(); g.arc(map.town.x * k, map.town.y * k, Math.max(1.5 * q, 46 * k), 0, 7); g.fill();
     for (const p of game.map.ponds) {
       if (big) { g.fillStyle = '#d9c483'; g.beginPath(); g.arc(p.x * k, p.y * k, p.r * k + 2.5 * q, 0, 7); g.fill(); }
-      g.fillStyle = big ? '#2f93cf' : '#3aa6dc'; g.beginPath(); g.arc(p.x * k, p.y * k, p.r * k, 0, 7); g.fill();
+      g.fillStyle = p.ice ? '#d6eef9' : p.koi ? '#54c6e6' : big ? '#2f93cf' : '#3aa6dc'; g.beginPath(); g.arc(p.x * k, p.y * k, p.r * k, 0, 7); g.fill();
+      if (p.koi && big) { g.fillStyle = '#2b8fd6'; g.beginPath(); g.arc(p.x * k, p.y * k, p.r * k * 0.62, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 1.5 * q; g.beginPath(); g.arc(p.x * k, p.y * k, p.r * k - 0.8 * q, 0, 7); g.stroke(); }
       if (big) { g.fillStyle = 'rgba(160,225,255,0.4)'; g.beginPath(); g.arc(p.x * k - p.r * k * 0.25, p.y * k - p.r * k * 0.25, p.r * k * 0.45, 0, 7); g.fill(); }
     }
     for (const b of rv.bridges) {
       g.save();
       g.translate(b.x * k, b.y * k);
       g.rotate(b.angle);
-      const L = (rv.width + 150) * k, W = (big ? 7 : 8) * q;
+      const L = (rv.width + 150) * k, st = b.style ?? 'wood', W = (st === 'road' ? 9 : st === 'rope' ? 5 : big ? 7 : 8) * q;
       if (big) { g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(-W / 2 + 1.5 * q, -L / 2 + 1.5 * q, W, L); }
-      g.fillStyle = '#b07c48'; g.fillRect(-W / 2, -L / 2, W, L);
-      if (big) {
+      g.fillStyle = st === 'road' ? '#9aa1ab' : st === 'stone' ? '#c9c3b6' : '#b07c48'; g.fillRect(-W / 2, -L / 2, W, L);
+      if (big && st === 'road') { g.fillStyle = '#e8ecef'; g.fillRect(-W / 2 - 1 * q, -L / 2, 1.2 * q, L); g.fillRect(W / 2 - 0.2 * q, -L / 2, 1.2 * q, L); }
+      if (big && st !== 'road') {
         g.strokeStyle = '#7a5130'; g.lineWidth = 1 * q;
         for (let y = -L / 2 + 3 * q; y < L / 2; y += 3 * q) { g.beginPath(); g.moveTo(-W / 2, y); g.lineTo(W / 2, y); g.stroke(); }
       }
@@ -1250,11 +1252,32 @@ export class Hud {
         g.fillStyle = 'rgba(255,255,255,0.18)'; g.beginPath(); g.arc(o.x * k - r * 0.3, o.y * k - r * 0.3, r * 0.45, 0, 7); g.fill();
       }
     }
+    // Requisiten wie im Spiel (gezeichnet im Karten-Stil)
+    const P = map.props, pk = (kk: string) => P.filter((o) => o.k === kk);
+    const hx2 = (c: number) => '#' + c.toString(16).padStart(6, '0');
+    const rr = (x: number, y: number, w: number, h: number, a: number, col: string, sh = true) => {
+      g.save(); g.translate(x * k, y * k); g.rotate(a);
+      if (sh && big) { g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(-w * k / 2 + 1.5 * q, -h * k / 2 + 1.5 * q, w * k, h * k); }
+      g.fillStyle = col; g.fillRect(-w * k / 2, -h * k / 2, w * k, h * k); g.restore();
+    };
+    const dot = (x: number, y: number, r: number, col: string, sh = true) => {
+      if (sh && big) { g.fillStyle = 'rgba(0,0,0,0.22)'; g.beginPath(); g.arc(x * k + 1.5 * q, y * k + 1.5 * q, r * k, 0, 7); g.fill(); }
+      g.fillStyle = col; g.beginPath(); g.arc(x * k, y * k, r * k, 0, 7); g.fill();
+    };
+    if (big) {
+      // Boden: Steinbruch, Zen-Garten, Café-Terrasse, Tempelsockel, Steinwege
+      for (const o of pk('quarrypit')) for (const [f, c] of [[1, '#c7a27a'], [0.75, '#b48c64'], [0.5, '#a07a54'], [0.28, '#8c6a48']] as const) dot(o.x, o.y, (o.s ?? 400) * f, c, false);
+      for (const o of pk('zen')) rr(o.x, o.y, 260, 180, o.a ?? 0, '#e7e2d6', false);
+      for (const o of pk('cafedeck')) rr(o.x, o.y, 188, 200, o.a ?? 0, '#b07c48', false);
+      for (const o of pk('templebase')) { const sz = (o.s ?? 420) + 208; rr(o.x, o.y, sz, sz, 0, '#7d838c', false); }
+      for (const rd of map.roads) if (rd.stone) { g.strokeStyle = '#e8e2d4'; g.lineWidth = rd.w * k; g.lineCap = 'butt'; g.beginPath(); rd.pts.forEach((p2, i) => (i ? g.lineTo(p2.x * k, p2.y * k) : g.moveTo(p2.x * k, p2.y * k))); g.stroke(); }
+      for (const o of pk('oil')) dot(o.x, o.y, 24 * (o.s ?? 1), 'rgba(40,40,48,0.45)', false);
+    }
     // Dachfarben wie im Spiel (gleiche Paletten je Hausstil, gleiche Reihenfolge)
     const ROOFS: Record<string, number[]> = {
       normal: [0xe2583e, 0x3d82dc, 0x2fa597, 0xeba13a], shop: [0xe2583e, 0x3d82dc, 0x2fa597, 0xeba13a], hall: [0x3d5280],
-      snow: [0xb8433a, 0x3d6fae, 0x5b6b7a], west: [0x8a5a36, 0x9c6a42], jp: [0x3a3f4a, 0x4a3a3a], log: [0x3f6b45, 0x5b4636, 0x8a3e2e],
-      barn: [0x4a4f58], factory: [0x6b7a8a, 0x5b6b7a], beach: [0x3dc6c6, 0xff8a6e, 0xf2c94c], temple: [0x353a42], pagoda: [0x353a42],
+      snow: [0xb8433a, 0x3d6fae, 0x5b6b7a], west: [0x8a5a36, 0x9c6a42], jp: [0x58606c, 0x6a5856], log: [0x3f6b45, 0x5b4636, 0x8a3e2e],
+      barn: [0xb8322a], factory: [0x6b7a8a, 0x5b6b7a], beach: [0x3dc6c6, 0xff8a6e, 0xf2c94c], temple: [0x555c68], pagoda: [0xc23b2b],
     };
     const hexc = (c: number) => '#' + c.toString(16).padStart(6, '0');
     const dark = (c: number, f: number) => hexc((Math.round(((c >> 16) & 255) * f) << 16) | (Math.round(((c >> 8) & 255) * f) << 8) | Math.round((c & 255) * f));
@@ -1274,7 +1297,42 @@ export class Hud {
         g.fillRect(x, y, s, s);
       }
     });
+    if (big) {
+      // hohe Requisiten und Wahrzeichen
+      for (const o of pk('mesa')) { const r = 150 * (o.s ?? 1); g.save(); g.translate(o.x * k, o.y * k); g.rotate(o.a ?? 0); for (const [f, c] of [[1, '#c8673e'], [0.8, '#d9814f'], [0.55, '#e39a62']] as const) { g.fillStyle = c; g.beginPath(); for (let i = 0; i < 7; i++) { const an = i / 7 * Math.PI * 2; i ? g.lineTo(Math.cos(an) * r * f * k, Math.sin(an) * r * f * k) : g.moveTo(Math.cos(an) * r * f * k, Math.sin(an) * r * f * k); } g.closePath(); g.fill(); } g.restore(); }
+      for (const o of pk('container')) rr(o.x, o.y, 156, 60, o.a ?? 0, hx2(o.c ?? 0xe2574c));
+      for (const o of pk('crane')) { g.strokeStyle = '#f2b233'; g.lineWidth = 2.5 * q; g.strokeRect((o.x - 400) * k, (o.y - 270) * k, 800 * k, 540 * k); g.beginPath(); g.moveTo((o.x - 400) * k, o.y * k); g.lineTo((o.x + 400) * k, o.y * k); g.stroke(); }
+      for (const o of [...pk('silo'), ...pk('silo_farm')]) dot(o.x, o.y, 48, o.k === 'silo_farm' ? '#e8ecef' : '#cfd5dc');
+      for (const o of pk('chimney')) { dot(o.x, o.y, 30, '#b4593c'); dot(o.x, o.y, 18, '#2b2f38', false); }
+      for (const o of pk('dome')) { dot(o.x, o.y, 80 * (o.s ?? 1), '#dfe8f2'); g.strokeStyle = '#8fa3b8'; g.lineWidth = 1.8 * q; g.beginPath(); g.arc(o.x * k, o.y * k, 80 * (o.s ?? 1) * k, 0, 7); g.stroke(); }
+      for (const o of pk('tank')) dot(o.x, o.y, 42, '#8a5a2e');
+      for (const o of pk('watertower')) { dot(o.x, o.y, 55, '#d9483b'); dot(o.x, o.y, 30, '#7fb6e8', false); }
+      for (const o of pk('signaltower')) rr(o.x, o.y, 50, 50, 0, '#d9483b');
+      for (const o of pk('rangertower')) rr(o.x, o.y, 84, 84, Math.PI / 4, '#2f7a55');
+      for (const o of pk('windpump')) { dot(o.x, o.y, 22, '#8d95a3'); dot(o.x + 48, o.y + 12, 20, '#8a5a2e'); }
+      for (const o of pk('windmill')) { dot(o.x, o.y, 52, '#ffffff'); g.strokeStyle = '#5e3d20'; g.lineWidth = 2 * q; for (const an of [0.4, 0.4 + Math.PI / 2]) { g.beginPath(); g.moveTo((o.x - Math.cos(an) * 110) * k, (o.y - Math.sin(an) * 110) * k); g.lineTo((o.x + Math.cos(an) * 110) * k, (o.y + Math.sin(an) * 110) * k); g.stroke(); } }
+      for (const o of pk('pillar')) dot(o.x, o.y, 14, '#c8382a', false);
+      for (const o of pk('torii')) rr(o.x, o.y, 228, 18, (o.a ?? 0) + Math.PI / 2, '#d23a2a');
+      for (const o of pk('koibridge')) rr(o.x, o.y, ((o.s ?? 200) + 60) * 2, 52, 0.6, '#d23a2a');
+      for (const o of pk('bamboo')) dot(o.x, o.y, 20, '#7cbf4a');
+      for (const o of pk('stonelantern')) dot(o.x, o.y, 10, '#a9afb8', false);
+      for (const o of pk('umbrella')) dot(o.x, o.y, 32, hx2(o.c ?? 0xe2574c));
+      for (const o of pk('boat')) rr(o.x, o.y, 110, 40, o.a ?? 0, hx2(o.c ?? 0xffffff));
+      for (const o of pk('fishhut')) rr(o.x, o.y, 108, 92, o.a ?? 0, '#3a6e8f');
+      for (const o of pk('beachbar')) rr(o.x, o.y, 140, 110, o.a ?? 0, '#e0c070');
+      for (const o of pk('tent')) rr(o.x, o.y, 80, 72, o.a ?? 0, hx2(o.c ?? 0xf2b233));
+      for (const o of pk('car')) rr(o.x, o.y, 112, 52, o.a ?? 0, hx2(o.c ?? 0xe2574c));
+      for (const o of pk('lowwall')) rr(o.x, o.y, 180, 34, o.a ?? 0, '#a9afb8');
+      for (const o of pk('cliffrock')) dot(o.x, o.y, 75 * (o.s ?? 1), '#8d8578');
+      for (const o of pk('waterfall')) { dot(o.x - Math.cos(o.a ?? 0) * 100, o.y - Math.sin(o.a ?? 0) * 100, 110, '#8a8378'); }
+      for (const o of pk('excavator')) rr(o.x, o.y, 120, 60, o.a ?? 0, '#f2b233');
+      for (const o of pk('fountain')) { dot(o.x, o.y, 72, '#a9afb8'); dot(o.x, o.y, 60, '#54c6e6', false); dot(o.x, o.y, 30, '#a9afb8', false); }
+      for (const o of pk('campfire')) { dot(o.x, o.y, 22, '#7d838c'); dot(o.x, o.y, 12, '#ff8a2e', false); }
+      for (const o of pk('snowman')) dot(o.x, o.y, 14, '#ffffff');
+    }
     g.restore();
+    // Leuchtturm liegt außerhalb der Hauptinsel (nach dem Zuschneiden zeichnen)
+    if (big) for (const o of pk('lighthouse')) { dot(o.x, o.y, 60, '#ffffff'); dot(o.x, o.y, 40, '#d9483b', false); dot(o.x, o.y, 16, '#ffd27a', false); }
     if (big) {
       // Planquadrate A–J / 1–10
       const n = 10, step = N / n;
