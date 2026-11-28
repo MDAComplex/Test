@@ -150,9 +150,6 @@ export function renderAmbience(kind: AmbKind): { L: Float32Array; R: Float32Arra
   } else if (kind === 'forest') {
     // Wald: Blätterrauschen im Wind, Vögel in verschiedenen Entfernungen, ein Specht
     // leises Blätterrauschen, dafür viele Vögel (nah und fern)
-    windBed(0.05, 0.08, 3);
-    const leaves = noise(N, r, 0.5, 0.25); for (let i = 0; i < N; i++) leaves[i] *= 0.4 + 0.6 * Math.pow(Math.sin(i / N * Math.PI * 6 + 2), 2);
-    b.add(leaves, 0, 0.015, 0);
     for (let t = 0.3; t < LOOP_S - 1; t += 0.5 + r() * 1.2) b.add(bird(r, r() < 0.3 ? 1 : 0), at(t), 0.06 + r() * 0.1, r() * 1.8 - 0.9);
     // Kuckuck in der Ferne
     for (const t of [9, 25]) for (const [dt, m] of [[0, 76], [0.45, 72]]) b.add(flute(midi(m), 0.35, r, 0.05), at(t + dt), 0.05, -0.5);
@@ -168,13 +165,13 @@ export function renderAmbience(kind: AmbKind): { L: Float32Array; R: Float32Arra
     const barLen = beat * (waltz ? 3 : 4);
     for (let k = 0; k * barLen < LOOP_S - 0.5; k++) {
       const ch = prog[k % 4];
-      b.add(pluck(midi(ch[0] - 24), 1.2, r, 0.99, 0.3), at(k * barLen), 0.3, 0);
-      for (let j = 1; j < (waltz ? 3 : 4); j++) for (const m of ch) b.add(pluck(midi(m - 12), 0.6, r, 0.985, 0.4), at(k * barLen + j * beat), 0.08, 0.1);
-      b.add(pad(ch.map(midi), barLen + 1, 0.2), at(k * barLen), 0.06, 0);
+      b.add(pluck(midi(ch[0] - 24), 1.2, r, 0.99, 0.2), at(k * barLen), 0.16, 0);
+      for (let j = 1; j < (waltz ? 3 : 4); j++) for (const m of ch) b.add(pluck(midi(m - 12), 0.6, r, 0.985, 0.25), at(k * barLen + j * beat), 0.045, 0.1);
+      b.add(pad(ch.map(midi), barLen + 1, 0.2), at(k * barLen), 0.09, 0);
     }
-    for (let i = 0, t = 0; t < LOOP_S - 1; i++, t += beat) { const m = mel[i % mel.length]; if (m > 0) b.add(bell(midi(m), 2, 2.4), at(t), 0.13, Math.sin(i) * 0.3); }
+    for (let i = 0, t = 0; t < LOOP_S - 1; i++, t += beat) { const m = mel[i % mel.length]; if (m > 0) b.add(bell(midi(m), 2, 3.2, [[1, 1], [2, 0.12], [3, 0.04]]), at(t), 0.07, Math.sin(i) * 0.3); }
     // Schlittenglöckchen auf jedem Schlag (leise)
-    for (let t = 0; t < LOOP_S - 0.3; t += beat) { const n = noise(1800, r, 0.9, 0.6); const jg = new Float32Array(1800); for (let i = 0; i < 1800; i++) jg[i] = (n[i] * 0.5 + Math.sin(i * 1.1) * 0.3 + Math.sin(i * 1.57) * 0.3) * Math.exp(-i / 500); b.add(jg, at(t), 0.035, 0.4); }
+    for (let t = 0; t < LOOP_S - 0.3; t += beat) { const n = noise(1800, r, 0.9, 0.6); const jg = new Float32Array(1800); for (let i = 0; i < 1800; i++) jg[i] = (n[i] * 0.5 + Math.sin(i * 1.1) * 0.3 + Math.sin(i * 1.57) * 0.3) * Math.exp(-i / 500); b.add(jg, at(t), 0.008, 0.4); }
     // Kaminknistern
     for (let t = 0; t < LOOP_S; t += 0.05 + r() * 0.25) { const c = noise(120, r, 0.9, 0.5); for (let i = 0; i < 120; i++) c[i] *= Math.exp(-i / 25); b.add(c, at(t), 0.03 * r(), -0.5); }
     reverb(b, 0.3);

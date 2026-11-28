@@ -1,4 +1,5 @@
 import { WeaponId } from './weapons';
+import { renderAmbience, SR as AMB_SR, AmbKind } from './ambience';
 
 /** Kleine Soundeffekte, komplett per Web Audio erzeugt (keine Audiodateien). */
 export class Sfx {
@@ -220,6 +221,51 @@ export class Sfx {
       window.clearInterval(mu.timer);
       mu.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.4);
       setTimeout(() => mu.gain.disconnect(), 1500);
+    }
+  }
+  // ---------- Biom-Atmosphären (leise Schleifen, weich ein- und ausgeblendet) ----------
+  private ambBufs = new Map<string, AudioBuffer>();
+  private ambNodes = new Map<string, { src: AudioBufferSourceNode; g: GainNode }>();
+  private ambQueued = false;
+  /** Biom -> Klang und Lautstärke (Stadt, Farm, Industrie, Kirschblüten: still) */
+  static readonly AMB: Record<string, { kind: AmbKind; gain: number }> = {
+    forest: { kind: 'forest', gain: 0.22 }, beach: { kind: 'beach', gain: 0.2 }, snow: { kind: 'snow3', gain: 0.16 }, desert: { kind: 'desert3', gain: 0.15 },
+  };
+  /** Klänge im Hintergrund nacheinander berechnen (kein Ruckeln) */
+  prepareAmbience() {
+    if (this.ambQueued || !this.ctx) return;
+    this.ambQueued = true;
+    const list = Object.values(Sfx.AMB).map((a) => a.kind);
+    const next = () => {
+      const k = list.shift();
+      if (!k || !this.ctx) return;
+      const a = renderAmbience(k), buf = this.ctx.createBuffer(2, a.L.length, AMB_SR);
+      buf.copyToChannel(a.L, 0); buf.copyToChannel(a.R, 1);
+      this.ambBufs.set(k, buf);
+      setTimeout(next, 400);
+    };
+    setTimeout(next, 1500);
+  }
+  /** aktuelles Biom des Spielers (oder null) */
+  ambience(region: string | null) {
+    if (!this.ctx || !this.master) return;
+    this.prepareAmbience();
+    const want = region && this.enabled ? Sfx.AMB[region] : undefined;
+    const t = this.ctx.currentTime;
+    for (const [k, n] of this.ambNodes) {
+      if (want && want.kind === k) continue;
+      n.g.gain.setTargetAtTime(0, t, 1.2);
+      this.ambNodes.delete(k);
+      setTimeout(() => { try { n.src.stop(); } catch { /* schon gestoppt */ } n.g.disconnect(); }, 6000);
+    }
+    if (want && !this.ambNodes.has(want.kind)) {
+      const buf = this.ambBufs.get(want.kind);
+      if (!buf) return;
+      const src = this.ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+      const g = this.ctx.createGain(); g.gain.value = 0; g.gain.setTargetAtTime(want.gain, t, 1.5);
+      src.connect(g).connect(this.master);
+      src.start(t, Math.random() * buf.duration);
+      this.ambNodes.set(want.kind, { src, g });
     }
   }
   kill() { if (this.ok()) { this.tone(660, 660, 0.08, 0.2, 'square'); setTimeout(() => this.ctx && this.enabled && this.tone(990, 990, 0.12, 0.2, 'square'), 90); } }

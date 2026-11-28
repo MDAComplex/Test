@@ -457,6 +457,7 @@ export class Hud {
     this.hideWin();
     this.game = null;
     this.paused = false;
+    this.sfx.ambience(null);
     this.hud.classList.add('hidden');
     this.over.classList.add('hidden');
     this.settingsEl.classList.add('hidden');
@@ -939,6 +940,12 @@ export class Hud {
     this.lastStepPos = { x: p.x, y: p.y };
     if (game.playerOutside() && game.time > this.zoneBeep) { this.zoneBeep = game.time + 1000; this.sfx.zoneWarn(); }
     this.sfx.wind(p.alive && p.phase === 'fall' ? (p.z > CHUTE_Z ? 1 : 0.28) : 0, p.phase === 'fall' && p.z > CHUTE_Z ? 1 : 0.1);
+    // Biom-Klang: nur am Boden bzw. im Fallschirm, im Kern eines Bioms
+    {
+      let reg: string | null = null, bd = Infinity;
+      if (p.phase !== 'plane' && !game.over) for (const rg of game.map.regions) { const d = Math.hypot(rg.x - p.x, rg.y - p.y) / rg.r; if (d < 0.85 && d < bd) { bd = d; reg = rg.kind; } }
+      this.sfx.ambience(reg);
+    }
     if (p.reloading && !this.wasReloading) this.sfx.reload();
     this.wasReloading = p.reloading;
     // zweiter Waffenplatz
