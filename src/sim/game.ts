@@ -67,7 +67,7 @@ export type GameEvent =
   | { type: 'heal'; f: Fighter }
   | { type: 'weapon'; f: Fighter }
   | { type: 'toast'; text: string; color: string }
-  | { type: 'pickup'; f: Fighter }
+  | { type: 'pickup'; f: Fighter; kind: LootKind }
   | { type: 'jump'; f: Fighter }
   | { type: 'chute'; f: Fighter }
   | { type: 'land'; f: Fighter }
@@ -1924,7 +1924,7 @@ export class Game {
     }
     l.taken = true;
     this.events.push({ type: 'take', loot: l });
-    if (f.isPlayer) this.events.push({ type: 'pickup', f });
+    if (f.isPlayer) this.events.push({ type: 'pickup', f, kind: l.kind });
     return true;
   }
 

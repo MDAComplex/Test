@@ -3,7 +3,7 @@
  * gefiltertes Rauschen (Wischen, Rascheln), weiche Körper, kurzer Hall. Varianten A/B/C zum Auswählen.
  */
 export const FX_SR = 44100;
-export type FxKind = 'kill' | 'shield' | 'medkit' | 'weapon' | 'hit' | 'mateDown' | 'victory';
+export type FxKind = 'kill' | 'shield' | 'medkit' | 'weapon' | 'hit' | 'mateDown' | 'victory' | 'confetti';
 export type FxVar = 'A' | 'B' | 'C' | 'D';
 
 const TAU = Math.PI * 2;
@@ -176,6 +176,14 @@ export function renderFx(kind: FxKind, v: FxVar): Float32Array {
   const r = rng(kind.length * 977 + v.charCodeAt(0) * 31);
   let o: Float32Array;
   switch (kind) {
+    case 'confetti':
+      // Konfetti-Kanonen: zwei Knalle, Papier-Rauschen, kurzes Funkeln
+      o = buf(1.6);
+      for (const t of [0, 0.09]) { thump(o, t, 70, 0.18, 0.8); swoosh(o, t, 0.012, 1, 7000, 4000, 0.8, r, (u) => 1 - u); swoosh(o, t, 0.08, 0.6, 2500, 900, 0.7, r, (u) => Math.exp(-u * 5)); }
+      for (let t = 0.05; t < 1.2; t += 0.004 + r() * 0.01) swoosh(o, t, 0.012, 0.18 * Math.exp(-t * 2.5) * (0.4 + r() * 0.6), 3000 + r() * 4000, 3000, 2, r, (u) => 1 - u);
+      shimmer(o, 0.1, 1.2, 0.12, 3200, r);
+      reverb(o, 0.18, 1.2);
+      break;
     case 'shield':
       o = buf(0.9); swoosh(o, 0, 0.45, 0.6, 300, 3500, 2, r, (t) => t * t); shimmer(o, 0.3, 0.55, 0.22, 2200, r, 2); reverb(o, 0.25);
       break;

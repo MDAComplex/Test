@@ -670,6 +670,7 @@ export class Hud {
           this.feedLine(`${who} ${me ? 'dich' : ev.f.name} niedergeschlagen`, me ? '#ff6b6b' : mine ? '#ffb347' : '#dddddd');
           if (mine) { this.sfx.hit(); this.hitMarker(r, ev.f.x, ev.f.y, false); }
           if (me) this.sfx.hurt();
+          else if (game.mode !== 'solo' && ev.f.team === p.team) this.sfx.mateDown();
           break;
         }
         case 'revive':
@@ -683,7 +684,7 @@ export class Hud {
           }
           break;
         case 'pickup':
-          this.sfx.pickup();
+          if (ev.kind === 'ammo' || ev.kind === 'ammo6') this.sfx.pickup(); else this.sfx.pickupKind(ev.kind);
           break;
         case 'crate':
           if (dist(ev.o.x, ev.o.y) < 300) this.sfx.crate();
@@ -858,28 +859,40 @@ export class Hud {
       `<span>Abschüsse <b>${r.kills}</b></span><span>Überlebt <b>${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</b></span><span>Schaden <b>${Math.round(g.stats.damage).toLocaleString('de-DE')}</b></span>` +
       (rw ? `<span><b>+${rw.xp} XP</b></span>` : '');
     this.winEl.querySelector('.win-reward')!.textContent = rw && rw.levelAfter > rw.levelBefore ? `Level ${rw.levelAfter} erreicht!` : '';
-    this.sfx.kill();
+    this.sfx.victory();
     this.startConfetti();
   }
 
   private startConfetti() {
+    // zwei unsichtbare Kanonen unten links/rechts schießen Konfetti nach oben; es regnet kurz und ist dann weg
     const cv = this.winEl.querySelector('.win-confetti') as HTMLCanvasElement;
     const ctx = cv.getContext('2d')!;
     const cols = ['#ffd23f', '#ff5a7a', '#4fc3ff', '#7be07b', '#c070ff', '#ffffff'];
-    const parts = Array.from({ length: 140 }, () => ({ x: Math.random(), y: -Math.random() * 1.2, vx: (Math.random() - 0.5) * 0.06, vy: 0.12 + Math.random() * 0.18, r: Math.random() * 6, vr: (Math.random() - 0.5) * 8, w: 6 + Math.random() * 6, c: cols[Math.floor(Math.random() * cols.length)] }));
-    let last = performance.now();
+    const parts = Array.from({ length: 180 }, (_, i) => {
+      const left = i % 2 === 0, ang = (left ? 1 : -1) * (0.15 + Math.random() * 0.4), sp = 1.25 + Math.random() * 0.6;
+      return { x: left ? 0.02 : 0.98, y: 1.02, vx: Math.sin(ang) * sp * 0.55, vy: -Math.cos(ang) * sp, r: Math.random() * 6, vr: (Math.random() - 0.5) * 12, w: 6 + Math.random() * 6, c: cols[Math.floor(Math.random() * cols.length)], delay: (i % 2 ? 0.09 : 0) + Math.random() * 0.12, sway: Math.random() * 6 };
+    });
+    let last = performance.now(), t0 = last;
     const loop = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      const dt = Math.min(0.05, (now - last) / 1000), age = (now - t0) / 1000; last = now;
       const w = cv.clientWidth, h = cv.clientHeight;
       if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
       ctx.clearRect(0, 0, w, h);
+      let alive = 0;
       for (const p of parts) {
-        p.x += p.vx * dt; p.y += p.vy * dt; p.r += p.vr * dt;
-        if (p.y > 1.05) { p.y = -0.05; p.x = Math.random(); }
-        ctx.save(); ctx.translate(p.x * w, p.y * h); ctx.rotate(p.r);
+        if (age < p.delay) continue;
+        // Schwerkraft, Luftwiderstand, beim Fallen leichtes Hin- und Herschweben
+        p.vy += 1.1 * dt; p.vx *= Math.pow(0.35, dt); p.vy = Math.min(p.vy, 0.22);
+        const flutter = p.vy > 0 ? Math.sin(age * 4 + p.sway) * 0.05 : 0;
+        p.x += (p.vx + flutter) * dt; p.y += p.vy * dt; p.r += p.vr * dt;
+        if (p.y > 1.08) continue;
+        alive++;
+        const fade = Math.min(1, Math.max(0, (6 - age) / 1.5));
+        ctx.save(); ctx.globalAlpha = fade; ctx.translate(p.x * w, p.y * h); ctx.rotate(p.r);
         ctx.fillStyle = p.c; ctx.fillRect(-p.w / 2, -2.5, p.w, 5 * Math.abs(Math.cos(p.r * 1.3)) + 1); ctx.restore();
       }
-      this.confettiRaf = requestAnimationFrame(loop);
+      if ((alive > 0 || age < 0.5) && age < 7) this.confettiRaf = requestAnimationFrame(loop);
+      else ctx.clearRect(0, 0, w, h);
     };
     cancelAnimationFrame(this.confettiRaf);
     this.confettiRaf = requestAnimationFrame(loop);
