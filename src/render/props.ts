@@ -349,16 +349,34 @@ export function buildProps(map: MapData, ctx: PropCtx) {
         break;
       }
       case 'windpump': {
+        // Windpumpe: schlanker Gitterturm (Beine laufen oben zusammen), Leiter, Plattform, Windrad mit Schwanzfahne, Wassertank
         b.at(p.x, p.y, a);
-        for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(K.metal, 0.14, 9.4, 0.14, sx * 0.9, 4.7, sz * 0.9, sz * 0.08, 0, -sx * 0.08);
-        for (let y = 1.5; y < 9; y += 2) b.box(K.metal, 1.8 - y * 0.15, 0.08, 1.8 - y * 0.15, 0, y, 0);
+        const H = 9.2, B = 1.2, T = 0.32;
+        const tilt = Math.atan((B - T) / H), len = Math.hypot(H, B - T), wAt = (y: number) => B + (T - B) * (y / H);
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.geo(unit.box, K.metal, sx * (B + T) / 2, H / 2, sz * (B + T) / 2, 0.12, len, 0.12, -sz * tilt, 0, sx * tilt);
+        for (let y = 1.4; y < H - 0.3; y += 1.8) { const w = wAt(y); for (const sd of [-1, 1]) { b.box(K.metal, w * 2, 0.07, 0.07, 0, y, sd * w); b.box(K.metal, 0.07, 0.07, w * 2, sd * w, y, 0); } }
+        for (let y = 0.4; y < H - 0.4; y += 0.45) b.box(K.woodD, 0.08, 0.05, 0.55, wAt(y) + 0.06, y, 0);
+        b.box(K.woodL, 1.3, 0.1, 1.3, 0, H, 0);
+        b.cyl(K.metal, 0.07, 1.2, 0, H + 0.6, 0, 6);
+        b.box(K.metal, 0.06, H, 0.06, 0, H / 2, 0);
+        // Wassertank daneben
+        b.cyl(K.wood, 1.0, 1.1, 2.4, 0.55, 0.6, 14); b.cyl(K.dark, 1.03, 0.08, 2.4, 0.35, 0.6, 14); b.cyl(K.dark, 1.03, 0.08, 2.4, 0.85, 0.6, 14);
+        b.geo(new THREE.CircleGeometry(0.95, 14).rotateX(-Math.PI / 2), ctx.water, 2.4, 1.05, 0.6);
+        b.box(K.metal, 2.0, 0.06, 0.06, 1.2, 0.95, 0.6);
         const { g } = group(p.x, p.y, a);
-        const tail = sub(g, 0, 9.5, 0); tail.gb.box(K.metal, 2.6, 0.08, 0.08, -1.3, 0, 0); tail.gb.box(K.red, 0.06, 1.0, 1.2, -2.6, 0.1, 0);
-        const fan = sub(g, 0.4, 9.5, 0);
-        // Flügel beginnen außerhalb der Nabe und sind leicht versetzt (kein Flackern durch Überlappung)
-        for (let i = 0; i < 12; i++) { const ang = i / 12 * Math.PI * 2; fan.gb.box(i % 3 ? K.white : K.red, 0.04, 1.05, 0.3, (i % 2) * 0.03, Math.cos(ang) * 1.0, Math.sin(ang) * 1.0, ang, 0, 0); }
-        fan.gb.cyl(K.dark, 0.42, 0.34, 0.02, 0, 0, 12, 0, 0, Math.PI / 2);
-        ctx.anims.push((_, dt) => { fan.g.rotation.x += dt * 2.2; g.rotation.y = -a + Math.sin(performance.now() * 0.0003) * 0.3; });
+        const head = new THREE.Group(); head.position.y = H + 1.2; g.add(head);
+        const hb = new Builder((geo, m, mat) => { const mesh = new THREE.Mesh(geo, m); mesh.applyMatrix4(mat); mesh.castShadow = true; head.add(mesh); }, col);
+        hb.base.identity();
+        hb.box(K.dark, 0.9, 0.3, 0.3, 0, 0, 0);
+        hb.box(K.metal, 2.4, 0.06, 0.06, -1.4, 0, 0);
+        hb.box(K.red, 0.04, 0.9, 1.2, -2.7, 0.1, 0);
+        const fan = new THREE.Group(); fan.position.x = 0.6; head.add(fan);
+        const fb = new Builder((geo, m, mat) => { const mesh = new THREE.Mesh(geo, m); mesh.applyMatrix4(mat); mesh.castShadow = true; fan.add(mesh); }, col);
+        fb.base.identity();
+        for (let i = 0; i < 12; i++) { const ang = i / 12 * Math.PI * 2; fb.geo(unit.box, i % 3 ? K.white : K.red, (i % 2) * 0.02, Math.cos(ang) * 0.95, Math.sin(ang) * 0.95, 0.03, 0.95, 0.26, ang + 0.3, 0, 0); }
+        fb.geo(new THREE.TorusGeometry(1.42, 0.03, 4, 24), K.metal, 0, 0, 0, 1, 1, 1, 0, Math.PI / 2, 0);
+        fb.geo(cylG(1, 1, 12), K.dark, 0.03, 0, 0, 0.36, 0.3, 0.36, 0, 0, Math.PI / 2);
+        ctx.anims.push((t, dt) => { fan.rotation.x += dt * 2.2; head.rotation.y = Math.sin(t * 0.25) * 0.25; });
         break;
       }
       case 'lighthouse': {

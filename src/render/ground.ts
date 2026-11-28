@@ -126,7 +126,7 @@ export function buildGround(map: MapData, mat: (c: number, lift: number) => THRE
   const Y = { yard: 0.012, field: 0.014, dirtEdge: 0.016, dirt: 0.018, plaza: 0.02, curb: 0.022, road: 0.026, line: 0.03 };
 
   // Hofflächen unter den Häusern
-  for (const h of map.houses) put('yard', 0xd8b27a, 1, rect(h.x, h.y, h.s + 70, h.s + 70, Y.yard, 36));
+  for (const h of map.houses) if (h.yard) put('yard' + h.yard, h.yard, 1, rect(h.x, h.y, h.s + 70, h.s + 70, Y.yard, 36));
   // Felder mit Reihen
   for (const f of map.fields) {
     put('field', 0xe6c86e, 2, rect(f.x, f.y, f.w, f.h, Y.field, 22));

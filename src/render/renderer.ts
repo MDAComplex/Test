@@ -968,7 +968,7 @@ export class Renderer {
       const gmat = (c: number, lift: number) => {
         const k = c + ':' + lift;
         let m = gm.get(k);
-        if (!m) { m = new THREE.MeshToonMaterial({ color: c, gradientMap: this.gradient, side: THREE.DoubleSide, polygonOffset: lift >= 0, polygonOffsetFactor: -1 - lift, polygonOffsetUnits: -2 - lift * 2 }); gm.set(k, m); this.perRound.push(m); }
+        if (!m) { m = new THREE.MeshToonMaterial({ color: c, gradientMap: this.gradient, side: THREE.DoubleSide, polygonOffset: lift >= 0, polygonOffsetFactor: -0.2, polygonOffsetUnits: -1 - lift }); gm.set(k, m); this.perRound.push(m); }
         return m;
       };
       const gb = buildGround(game.map, gmat);
@@ -2794,7 +2794,7 @@ export class Renderer {
       if (Math.hypot(f.x - last.x, f.y - last.y) < 26) continue;
       const ang = Math.atan2(f.y - last.y, f.x - last.x);
       last.x = f.x; last.y = f.y; last.side *= -1;
-      if (this.regionAt(game, f.x, f.y) !== 'snow' || game.houseAt(f.x, f.y) >= 0) continue;
+      if (this.regionAt(game, f.x, f.y) !== 'snow' || game.houseAt(f.x, f.y) >= 0 || this.onPaved(game, f.x, f.y)) continue;
       const i = st.next; st.next = (st.next + 1) % st.age.length;
       st.age[i] = 0;
       const ox = -Math.sin(ang) * 0.22 * last.side, oz = Math.cos(ang) * 0.22 * last.side;
@@ -2850,6 +2850,20 @@ export class Renderer {
       g.mesh.renderOrder = on ? 10 : 0;
       g.depth.visible = on;
     }
+  }
+
+  /** liegt der Punkt auf Straße, Weg, Hofplatte oder Platz? (dort keine Fußspuren) */
+  private onPaved(game: Game, x: number, y: number) {
+    const m = game.map;
+    for (const h of m.houses) if (h.yard !== false && Math.abs(x - h.x) < h.s / 2 + 45 && Math.abs(y - h.y) < h.s / 2 + 45) return true;
+    for (const p of m.plazas) if (Math.hypot(x - p.x, y - p.y) < p.r) return true;
+    if (Math.abs(Math.hypot(x - m.ring.x, y - m.ring.y) - m.ring.r) < m.ring.w / 2 + 14) return true;
+    for (const rd of m.roads) for (let i = 0; i < rd.pts.length - 1; i++) {
+      const a = rd.pts[i], b = rd.pts[i + 1], vx = b.x - a.x, vy = b.y - a.y, l2 = vx * vx + vy * vy || 1;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * vx + (y - a.y) * vy) / l2));
+      if (Math.hypot(x - a.x - vx * t, y - a.y - vy * t) < rd.w / 2 + 14) return true;
+    }
+    return false;
   }
 
   private updateSun() {

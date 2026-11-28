@@ -16,7 +16,7 @@ export type LootKind = 'ammo' | 'ammo6' | 'armor' | 'armor25' | 'medkit' | 'bigm
 export interface LootSpawn { x: number; y: number; kind: LootKind }
 export interface Door { x: number; y: number; nx: number; ny: number }
 export type HouseStyle = 'normal' | 'snow' | 'west' | 'jp' | 'log' | 'barn' | 'factory' | 'shop' | 'hall' | 'beach' | 'temple' | 'pagoda';
-export interface House { x: number; y: number; s: number; doors: Door[]; style?: HouseStyle; garden?: boolean; /** Markise über der Tür (Farbe), Café */ awning?: number; cafe?: boolean }
+export interface House { x: number; y: number; s: number; doors: Door[]; style?: HouseStyle; garden?: boolean; /** Hofplatte (Farbe) oder false */ yard?: number | false; /** Markise über der Tür (Farbe), Café */ awning?: number; cafe?: boolean }
 export interface Area { x: number; y: number; r: number }
 export interface Field { x: number; y: number; w: number; h: number }
 /** Deko-Objekt: k = Art, a = Drehung, s = Größe, c = Farbe */
@@ -1061,5 +1061,10 @@ function buildLayout() {
     }
   }
 
+  // Hofplatten nur, wo sie passen: Stadt gepflastert, Scheune/Western Erdhof, Fabrik Beton
+  for (const h of houses) {
+    const st = h.style ?? 'normal', city = regionAt(h.x, h.y, 1.05) === 'city';
+    h.yard = st === 'barn' || st === 'west' ? 0xc9a46a : st === 'factory' ? 0xb4b8be : st === 'shop' || st === 'hall' || (st === 'normal' && city) ? 0xc9ced4 : false;
+  }
   return { obstacles, lootSpots: loot, houses, forests, ponds, fields, town, river, grass, pois, roads, ring, regions, props, plazas };
 }
