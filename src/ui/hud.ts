@@ -1229,20 +1229,32 @@ export class Hud {
         g.fillStyle = 'rgba(255,255,255,0.18)'; g.beginPath(); g.arc(o.x * k - r * 0.3, o.y * k - r * 0.3, r * 0.45, 0, 7); g.fill();
       }
     }
-    for (const h of game.houses) {
-      const x = (h.x - h.s / 2) * k, y = (h.y - h.s / 2) * k, s = h.s * k;
+    // Dachfarben wie im Spiel (gleiche Paletten je Hausstil, gleiche Reihenfolge)
+    const ROOFS: Record<string, number[]> = {
+      normal: [0xe2583e, 0x3d82dc, 0x2fa597, 0xeba13a], shop: [0xe2583e, 0x3d82dc, 0x2fa597, 0xeba13a], hall: [0x3d5280],
+      snow: [0xb8433a, 0x3d6fae, 0x5b6b7a], west: [0x8a5a36, 0x9c6a42], jp: [0x3a3f4a, 0x4a3a3a], log: [0x3f6b45, 0x5b4636, 0x8a3e2e],
+      barn: [0x4a4f58], factory: [0x6b7a8a, 0x5b6b7a], beach: [0x3dc6c6, 0xff8a6e, 0xf2c94c], temple: [0x353a42], pagoda: [0x353a42],
+    };
+    const hexc = (c: number) => '#' + c.toString(16).padStart(6, '0');
+    const dark = (c: number, f: number) => hexc((Math.round(((c >> 16) & 255) * f) << 16) | (Math.round(((c >> 8) & 255) * f) << 8) | Math.round((c & 255) * f));
+    game.houses.forEach((h, i) => {
+      const x = (h.x - h.s / 2) * k, y = (h.y - h.s / 2) * k, s = h.s * k, st = h.style ?? 'normal';
+      const pal = ROOFS[st] ?? ROOFS.normal, rc = pal[i % pal.length];
+      // Schneehäuser: weißes Dach mit farbigem Rand (wie im Spiel)
+      const top = st === 'snow' ? '#f4f8fc' : hexc(rc), low = st === 'snow' ? '#dfe7ef' : dark(rc, 0.78), edge = st === 'snow' ? hexc(rc) : dark(rc, 0.55);
       if (big) {
         g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(x + 3 * q, y + 3 * q, s, s);
-        g.fillStyle = '#d0644a'; g.fillRect(x, y, s, s);
-        // Dachfirst: zwei Dachhälften
-        g.fillStyle = '#a9452f'; g.fillRect(x, y + s / 2, s, s / 2);
-        g.strokeStyle = '#7a2e1f'; g.lineWidth = 1.5 * q; g.strokeRect(x, y, s, s);
+        g.fillStyle = top; g.fillRect(x, y, s, s);
+        g.fillStyle = low; g.fillRect(x, y + s / 2, s, s / 2);
+        g.strokeStyle = edge; g.lineWidth = 1.5 * q; g.strokeRect(x, y, s, s);
         g.strokeStyle = 'rgba(255,255,255,0.35)'; g.beginPath(); g.moveTo(x + 1 * q, y + s / 2); g.lineTo(x + s - 1 * q, y + s / 2); g.stroke();
+        if (st === 'pagoda' || st === 'temple') { g.fillStyle = '#ffc93c'; g.fillRect(x + s * 0.4, y + s * 0.4, s * 0.2, s * 0.2); }
+        if (st === 'hall') { g.fillStyle = '#f3ede0'; g.fillRect(x + s * 0.4, y + s * 0.4, s * 0.2, s * 0.2); }
       } else {
-        g.fillStyle = '#c0573e';
+        g.fillStyle = top;
         g.fillRect(x, y, s, s);
       }
-    }
+    });
     g.restore();
     if (big) {
       // Planquadrate A–J / 1–10
