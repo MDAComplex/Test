@@ -2425,6 +2425,8 @@ export class Renderer {
         m = mesh;
       }
       m.userData.wid = pk;
+      // Schüsse nach Wasser und Bodenflächen zeichnen (sonst verschwinden sie über dem Fluss)
+      m.traverse((c) => { c.renderOrder = 6; });
       this.world!.add(m);
     }
     m.visible = true;
