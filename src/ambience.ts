@@ -165,13 +165,11 @@ export function renderAmbience(kind: AmbKind): { L: Float32Array; R: Float32Arra
     const barLen = beat * (waltz ? 3 : 4);
     for (let k = 0; k * barLen < LOOP_S - 0.5; k++) {
       const ch = prog[k % 4];
-      b.add(pluck(midi(ch[0] - 24), 1.2, r, 0.99, 0.2), at(k * barLen), 0.16, 0);
-      for (let j = 1; j < (waltz ? 3 : 4); j++) for (const m of ch) b.add(pluck(midi(m - 12), 0.6, r, 0.985, 0.25), at(k * barLen + j * beat), 0.045, 0.1);
-      b.add(pad(ch.map(midi), barLen + 1, 0.2), at(k * barLen), 0.09, 0);
+      b.add(pad(ch.map((m) => midi(m - 12)), barLen + 1.5, 0.15), at(k * barLen), 0.16, 0);
     }
-    for (let i = 0, t = 0; t < LOOP_S - 1; i++, t += beat) { const m = mel[i % mel.length]; if (m > 0) b.add(bell(midi(m), 2, 3.2, [[1, 1], [2, 0.12], [3, 0.04]]), at(t), 0.07, Math.sin(i) * 0.3); }
+    for (let i = 0, t = 0; t < LOOP_S - 1; i++, t += beat) { const m = mel[i % mel.length]; if (m > 0 && i % 2 === 0) { const bl = bell(midi(m), 2.5, 2.2, [[1, 1], [2, 0.08]]); for (let j = 0; j < 900; j++) bl[j] *= j / 900; b.add(bl, at(t), 0.05, Math.sin(i) * 0.3); } }
     // Schlittenglöckchen auf jedem Schlag (leise)
-    for (let t = 0; t < LOOP_S - 0.3; t += beat) { const n = noise(1800, r, 0.9, 0.6); const jg = new Float32Array(1800); for (let i = 0; i < 1800; i++) jg[i] = (n[i] * 0.5 + Math.sin(i * 1.1) * 0.3 + Math.sin(i * 1.57) * 0.3) * Math.exp(-i / 500); b.add(jg, at(t), 0.008, 0.4); }
+    for (let t = 0; t < LOOP_S - 0.3; t += beat) { const n = noise(1800, r, 0.9, 0.6); const jg = new Float32Array(1800); for (let i = 0; i < 1800; i++) jg[i] = (n[i] * 0.5 + Math.sin(i * 1.1) * 0.3 + Math.sin(i * 1.57) * 0.3) * Math.exp(-i / 500); b.add(jg, at(t), 0.003, 0.4); }
     // Kaminknistern
     for (let t = 0; t < LOOP_S; t += 0.05 + r() * 0.25) { const c = noise(120, r, 0.9, 0.5); for (let i = 0; i < 120; i++) c[i] *= Math.exp(-i / 25); b.add(c, at(t), 0.03 * r(), -0.5); }
     reverb(b, 0.3);

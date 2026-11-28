@@ -229,7 +229,7 @@ export class Sfx {
   private ambQueued = false;
   /** Biom -> Klang und Lautstärke (Stadt, Farm, Industrie, Kirschblüten: still) */
   static readonly AMB: Record<string, { kind: AmbKind; gain: number }> = {
-    forest: { kind: 'forest', gain: 0.22 }, beach: { kind: 'beach', gain: 0.2 }, snow: { kind: 'snow3', gain: 0.16 }, desert: { kind: 'desert3', gain: 0.15 },
+    forest: { kind: 'forest', gain: 0.22 }, beach: { kind: 'beach', gain: 0.2 }, snow: { kind: 'snow3', gain: 0.12 }, desert: { kind: 'desert3', gain: 0.15 },
   };
   /** Klänge im Hintergrund nacheinander berechnen (kein Ruckeln) */
   prepareAmbience() {
