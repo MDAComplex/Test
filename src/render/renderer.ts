@@ -7,7 +7,7 @@ import { CHUTE_Z, DROP_Z, FREE_BACK } from '../sim/game';
 import { buildGun } from './guns';
 import { buildItem } from './items';
 import type { WrapId } from '../wraps';
-import { LootKind, RAIL_R, FOUNTAIN_R, coastPolygon, BEACH_W, ISLAND, ISLETS, landRadius } from '../mapgen';
+import { LootKind, RAIL_R, FOUNTAIN_R, coastPolygon, BEACH_W, ISLAND, ISLETS, landRadius, isMainLand } from '../mapgen';
 import { buildGround } from './ground';
 import { buildProps } from './props';
 import { WHITE_CHUTE } from '../chute';
@@ -362,7 +362,7 @@ export class Renderer {
       dropStripe: toon(0xff8a1e),
       rocketBody: toon(0x6b7a3a),
       mateRing: new THREE.MeshBasicMaterial({ color: 0x4aa8ff, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }),
-      playerRing: new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false }),
+      playerRing: new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false, depthTest: false }),
       crateGlow: basicT(0xffd54a, 0.4),
       chestGlow: basicT(0xffc24a, 0.22),
       dropGlow: basicT(0xff8a1e, 0.25),
@@ -723,7 +723,9 @@ export class Renderer {
 
   private addLoot(l: Loot, pop: boolean) {
     const root = new THREE.Group();
-    root.position.set(l.x * S, 0, l.y * S);
+    // auf dem Holzsteg: auf Plankenhöhe
+    const onPier = !isMainLand(l.x, l.y, 0) && ISLETS.every((i) => Math.hypot(i.x - l.x, i.y - l.y) > i.r);
+    root.position.set(l.x * S, onPier ? 0.22 : 0, l.y * S);
     const tier = this.lootTier(l.kind);
     const ring = new THREE.Mesh(this.g.ring, this.disc[tier]);
     ring.rotation.x = -Math.PI / 2;
@@ -1784,6 +1786,7 @@ export class Renderer {
     this.buildPlane(world);
 
     this.playerRing = flat(add(this.g.ring, this.m.playerRing, 0, 0.06, 0, 1.15, 1.15, 1));
+    this.playerRing.renderOrder = 6;
     this.playerRing.receiveShadow = false;
   }
 
@@ -2546,7 +2549,7 @@ export class Renderer {
           const t = v.pop, e = 1 - Math.pow(1 - t, 2);
           v.root.position.set(lerp(v.from.x, v.x, e) * S, Math.sin(t * Math.PI) * 2.2 + (1 - t) * 0.9, lerp(v.from.y, v.y, e) * S);
           v.root.scale.setScalar(Math.max(0.01, 0.5 + t * 0.5));
-          if (t >= 1) v.root.position.set(v.x * S, 0, v.y * S);
+          if (t >= 1) v.root.position.set(v.x * S, (!isMainLand(v.x, v.y, 0) && ISLETS.every((i) => Math.hypot(i.x - v.x, i.y - v.y) > i.r)) ? 0.22 : 0, v.y * S);
         } else {
           v.pop = Math.min(1, v.pop + dt * 4);
           v.root.scale.setScalar(Math.max(0.01, v.pop * (1 + Math.sin(v.pop * Math.PI) * 0.3)));

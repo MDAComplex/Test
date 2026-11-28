@@ -286,11 +286,10 @@ function buildLayout() {
     [[[480, 740], [380, 900], [300, 1020]], true],
     [[[540, 1620], [330, 1640]], true],
     [[[1420, 1660], [1500, 1880], (() => { const p = PIERS[0]; return [p.x1 / K, p.y1 / K]; })()], true],
-    [[[1870, 1690], [1980, 1800]], true],
   ];
   const roads: Road[] = roadDefs.map(([pts, dirt]) => ({ pts: pts.map(([x, y]) => onLand(P(x, y), 200)), w: dirt ? 80 : 120, dirt }));
   // die Erdstraße zur Leuchtturm-Insel endet genau am Steg
-  roads[roads.length - 2].pts[2] = { x: PIERS[0].x1, y: PIERS[0].y1 };
+  roads[roads.length - 1].pts[2] = { x: PIERS[0].x1, y: PIERS[0].y1 };
   // Straßen, die in der Stadt beginnen, starten genau an der Ringstraße
   for (const rd of roads) {
     const a = rd.pts[0], d = Math.hypot(a.x - C.x, a.y - C.y);
@@ -1022,7 +1021,7 @@ function buildLayout() {
     let out = { x: d.x + d.nx * 330, y: d.y + d.ny * 330 };
     if (!isMainLand(out.x, out.y, 160)) out = { x: d.x + d.nx * 200, y: d.y + d.ny * 200 };
     let best: P2 | null = null, bd = Infinity;
-    for (const q of roadSamples) { const e = Math.hypot(q.x - out.x, q.y - out.y); if (e < bd) { bd = e; best = q; } }
+    for (const q of roadSamples) { if (q.dirt) continue; const e = Math.hypot(q.x - out.x, q.y - out.y); if (e < bd) { bd = e; best = q; } }
     const pts: P2[] = [{ x: d.x, y: d.y }, out];
     // nur abbiegen, wenn die Straße grob vor der Tür liegt (kein Zurückbiegen)
     if (best && bd < 900 && bd > 60 && ((best.x - out.x) * d.nx + (best.y - out.y) * d.ny) > -0.2 * bd && isMainLand(out.x, out.y, 160)) {

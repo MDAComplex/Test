@@ -246,8 +246,8 @@ export function buildProps(map: MapData, ctx: PropCtx) {
       }
       case 'cafedeck':
         b.at(p.x, p.y, a);
-        for (let i = -7; i <= 7; i++) b.box(i % 2 ? K.woodL : 0xa6713f, 9.4, 0.08, 0.62, 0.2, 0.04, i * 0.64 * 1.0);
-        b.box(K.woodD, 9.6, 0.1, 0.12, 0.2, 0.06, -4.6); b.box(K.woodD, 9.6, 0.1, 0.12, 0.2, 0.06, 4.6);
+        for (let i = -7; i <= 7; i++) b.box(i % 2 ? K.woodL : 0xa6713f, 9.4, 0.05, 0.62, 0.2, 0.025, i * 0.64 * 1.0);
+        b.box(K.woodD, 9.6, 0.06, 0.12, 0.2, 0.03, -4.6); b.box(K.woodD, 9.6, 0.06, 0.12, 0.2, 0.03, 4.6);
         break;
       case 'chalkboard':
         b.at(p.x, p.y, a);
@@ -560,8 +560,8 @@ export function buildProps(map: MapData, ctx: PropCtx) {
         // Steinsockel rund um den Tempel (Rahmen, innen bleibt der Holzboden frei)
         b.at(p.x, p.y);
         const hs = s * S / 2, out = hs + 5.2;
-        for (const sd of [-1, 1]) { b.box(K.stoneD, out * 2, 0.22, out - hs, 0, 0.11, sd * (hs + out) / 2); b.box(K.stoneD, out - hs, 0.22, hs * 2, sd * (hs + out) / 2, 0.11, 0); }
-        for (const sd of [-1, 1]) { b.box(K.stone, out * 2 + 0.6, 0.12, 0.6, 0, 0.06, sd * (out + 0.3)); b.box(K.stone, 0.6, 0.12, out * 2 + 0.6, sd * (out + 0.3), 0.06, 0); }
+        for (const sd of [-1, 1]) { b.box(K.stoneD, out * 2, 0.06, out - hs, 0, 0.03, sd * (hs + out) / 2); b.box(K.stoneD, out - hs, 0.06, hs * 2, sd * (hs + out) / 2, 0.03, 0); }
+        for (const sd of [-1, 1]) { b.box(K.stone, out * 2 + 0.6, 0.07, 0.6, 0, 0.035, sd * (out + 0.3)); b.box(K.stone, 0.6, 0.07, out * 2 + 0.6, sd * (out + 0.3), 0.035, 0); }
         break;
       }
       case 'templepath': {
@@ -639,8 +639,8 @@ export function buildProps(map: MapData, ctx: PropCtx) {
       }
       case 'zen': {
         b.at(p.x, p.y, a);
-        b.box(0xe7e2d6, 13, 0.06, 9, 0, 0.03, 0);
-        for (let z = -4; z <= 4; z += 0.6) b.box(0xcfc8b8, 12.6, 0.07, 0.08, 0, 0.04, z);
+        b.box(0xe7e2d6, 13, 0.04, 9, 0, 0.02, 0);
+        for (let z = -4; z <= 4; z += 0.6) b.box(0xcfc8b8, 12.6, 0.05, 0.08, 0, 0.025, z);
         for (const sx of [-1, 1]) { b.box(K.woodD, 13.4, 0.25, 0.2, 0, 0.12, sx * 4.6); b.box(K.woodD, 0.2, 0.25, 9.4, sx * 6.6, 0.12, 0); }
         b.blob(K.stoneD, 1.1, -3, 0.6, -1, 1, 0.8, 1); b.blob(K.stone, 0.7, 3.5, 0.4, 1.5); b.blob(K.stone, 0.5, 1.5, 0.3, -2.2);
         for (const [x, z] of [[-3, -1], [3.5, 1.5]]) b.geo(new THREE.RingGeometry(1.5, 1.6, 24).rotateX(-Math.PI / 2), 0xcfc8b8, x, 0.07, z);
