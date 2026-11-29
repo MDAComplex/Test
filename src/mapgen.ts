@@ -1,4 +1,4 @@
-import { WeaponLoot, wKind, rollRarity, GROUND_RARITY } from './weapons';
+import { WeaponLoot, AmmoLoot, wKind, rollRarity, rollAmmo, GROUND_RARITY } from './weapons';
 import { WORLD } from './config';
 import { mulberry32 } from './rng';
 
@@ -12,7 +12,7 @@ export interface Obs {
   /** goldene Truhe (besonderer Loot) */
   gold?: boolean;
 }
-export type LootKind = 'ammo' | 'ammo6' | 'armor' | 'armor25' | 'medkit' | 'bigmed' | WeaponLoot;
+export type LootKind = AmmoLoot | 'armor' | 'armor25' | 'medkit' | 'bigmed' | WeaponLoot;
 export interface LootSpawn { x: number; y: number; kind: LootKind }
 export interface Door { x: number; y: number; nx: number; ny: number }
 export type HouseStyle = 'normal' | 'snow' | 'west' | 'jp' | 'log' | 'barn' | 'factory' | 'shop' | 'hall' | 'beach' | 'temple' | 'pagoda';
@@ -134,8 +134,8 @@ export function randomLootKind(r: () => number): LootKind {
     // mehr Pistolen, weil alle ohne Waffe starten
     return wKind(w < 0.32 ? 'pistol' : w < 0.56 ? 'smg' : w < 0.74 ? 'shotgun' : w < 0.92 ? 'rifle' : 'sniper', rollRarity(r, GROUND_RARITY));
   }
-  // Munition: meist 3er-Packung, seltener die 6er-Packung
-  if (v < 0.72) return r() < 0.22 ? 'ammo6' : 'ammo';
+  // Munition: fünf Sorten
+  if (v < 0.72) return `a:${rollAmmo(r)}`;
   // Schilde: kleines (+25) häufig, großes (+50) seltener
   if (v < 0.82) return r() < 0.68 ? 'armor25' : 'armor';
   return v < 0.95 ? 'medkit' : 'bigmed';

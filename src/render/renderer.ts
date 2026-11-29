@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { buildAmmo } from './ammo';
+import type { AmmoType } from '../weapons';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { S, WORLD, PLANE_Z, PLANE_TIME } from '../config';
 import { Game, Fighter, GameEvent, Loot, Bullet, Obstacle, Airdrop, isContainer } from '../sim/game';
@@ -757,20 +759,11 @@ export class Renderer {
       g.scale.setScalar(1.15);
       g.position.x = -0.45;
       item.add(g);
-    } else if (l.kind === 'ammo' || l.kind === 'ammo6') {
-      // 3er-Packung; die 6er-Packung sind zwei 3er nebeneinander
-      const rows = l.kind === 'ammo6' ? [-0.15, 0.15] : [0];
-      for (const z of rows) {
-        for (let i = -1; i <= 1; i++) {
-          const c = new THREE.Mesh(this.g.cyl, this.m.ammo);
-          c.scale.set(0.1, 0.4, 0.1);
-          c.position.set(i * 0.24, 0, z);
-          const tip = new THREE.Mesh(this.g.cyl, this.m.ammoTip);
-          tip.scale.set(0.07, 0.12, 0.07);
-          tip.position.set(i * 0.24, 0.25, z);
-          item.add(c, tip);
-        }
-      }
+    } else if (l.kind.startsWith('a:')) {
+      // Munition: Modell je Sorte, Farbe zeigt die Sorte
+      const a = buildAmmo(l.kind.slice(2) as AmmoType, this.gradient);
+      a.position.y = -0.28;
+      item.add(a);
     } else if (l.kind === 'armor' || l.kind === 'armor25' || l.kind === 'medkit' || l.kind === 'bigmed') {
       // neue Modelle: Schild mit Leuchtkern, weiße Erste-Hilfe-Tasche, roter Notfallkoffer
       const it = buildItem(l.kind, this.gradient);

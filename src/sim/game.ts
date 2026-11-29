@@ -1,5 +1,5 @@
 import { WORLD, FIGHTER_COUNT, FIGHTER_R, PLAYER_SPEED, BOT_SPEED, PLANE_Z, FALL_SPEED, PLANE_TIME } from '../config';
-import { WEAPONS, WeaponId, WeaponDef, parseWeapon, wKind, weaponScore, rollRarity, CHEST_RARITY, CRATE_RARITY, RARITY_NAMES } from '../weapons';
+import { WEAPONS, WeaponId, WeaponDef, parseWeapon, wKind, weaponScore, rollRarity, CHEST_RARITY, CRATE_RARITY, RARITY_NAMES, AMMO, AMMO_TYPES, AmmoType, ammoOf, GunId, AMMO_OF } from '../weapons';
 import { MapData, LootKind, Obs, House, isLand, ISLAND, clampToLand, landRadius } from '../mapgen';
 import { botNames, BODY_COLORS, PLAYER_COLOR } from '../names';
 import { recordResult } from '../storage';
@@ -35,7 +35,9 @@ export interface Obstacle {
   /** zuletzt hat der Spieler am Öffnen mitgewirkt */
   playerNear?: boolean;
 }
-export interface Loot { id: number; kind: LootKind; x: number; y: number; taken: boolean; from?: { x: number; y: number } }
+export interface Loot { id: number; kind: LootKind; x: number; y: number; taken: boolean; from?: { x: number; y: number }; /** Munitionsmenge (sonst eine Packung) */ amount?: number; /** Karten-Munition: Sorte darf noch an Spieler in der Nähe angepasst werden */ fresh?: boolean }
+/** Munitionssorte eines Gegenstands (oder null) */
+export const ammoKind = (k: LootKind): AmmoType | null => (k.startsWith('a:') ? (k.slice(2) as AmmoType) : null);
 export interface Bullet {
   id: number;
   x: number; y: number; vx: number; vy: number;
@@ -114,7 +116,14 @@ export class Fighter {
   color: number;
   x = 0; y = 0; z = PLANE_Z;
   phase: Phase = 'plane';
-  hp = 100; armor = 0; medkits = 0; bigmeds = 0; ammo = 45;
+  hp = 100; armor = 0; medkits = 0; bigmeds = 0;
+  /** Munitionsvorrat je Sorte */
+  bag: Record<AmmoType, number> = { light: 0, medium: 0, shells: 0, heavy: 0, rockets: 0 };
+  /** Vorrat der Sorte, die die aktuelle Waffe braucht */
+  get ammo() { const t = ammoOf(this.weapon.id); return t ? this.bag[t] : 0; }
+  set ammo(v: number) { const t = ammoOf(this.weapon.id); if (t) this.bag[t] = Math.max(0, v); }
+  /** Waffe leer und kein Vorrat mehr */
+  get dry() { return this.weapon.id !== 'fists' && this.mag <= 0 && this.ammo <= 0 && !this.reloading; }
   healAmt = 0; healTotal = 0;
   weapon: WeaponDef = WEAPONS.fists;
   mag = 0;
@@ -149,8 +158,6 @@ export class Fighter {
   spinStart = 0;
   coverX = 0; coverY = 0; coverUntil = 0;
   campX = 0; campY = 0; campUntil = 0;
-  /** zweiter Waffenplatz (nur Spieler) */
-  backup: { w: WeaponDef; mag: number } | null = null;
   killedBy: Fighter | null = null;
   /** Team-Nummer (Solo: jeder sein eigenes Team) */
   team = 0;
@@ -201,14 +208,14 @@ const PICKUP_R = 40;
 const CRATE_REACH = 30;
 const CRATE_TIME = 1800;
 /** Aufhebe-Zeiten in ms */
-export const PICK_TIME: Record<string, number> = { ammo: 350, ammo6: 450, weapon: 600, armor: 900, armor25: 700, medkit: 900, bigmed: 1250, crate: CRATE_TIME };
+export const PICK_TIME: Record<string, number> = { ammo: 350, weapon: 600, armor: 900, armor25: 700, medkit: 900, bigmed: 1250, crate: CRATE_TIME };
 /** Öffnungszeiten der Behälter in ms */
 export const OPEN_TIME: Record<string, number> = { crate: CRATE_TIME, chest: 2200, airdrop: 3200 };
 export const isContainer = (o: { kind: string }) => o.kind === 'crate' || o.kind === 'chest' || o.kind === 'airdrop';
 // drei Versorgungspakete pro Match
 const AIRDROP_TIMES = [80000, 150000, 220000, 290000];
 const AIRDROP_Z = 900;
-export const pickTime = (k: LootKind) => (k.startsWith('w:') ? PICK_TIME.weapon : PICK_TIME[k]);
+export const pickTime = (k: LootKind) => (k.startsWith('w:') ? PICK_TIME.weapon : k.startsWith('a:') ? PICK_TIME.ammo : PICK_TIME[k]);
 
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const wrap = (a: number) => {
@@ -243,7 +250,7 @@ export function segRect(x1: number, y1: number, x2: number, y2: number, r: Rect)
 }
 
 export const lootLabel = (k: LootKind) =>
-  k === 'ammo' ? 'Munition' : k === 'ammo6' ? 'Munition (groß)' : k === 'armor' ? 'Großes Schild' : k === 'armor25' ? 'Kleines Schild' : k === 'medkit' ? 'Kleines Medikit' : k === 'bigmed' ? 'Großes Medikit' : `${parseWeapon(k).name} (${RARITY_NAMES[parseWeapon(k).tier]})`;
+  k.startsWith('a:') ? AMMO[k.slice(2) as AmmoType].name : k === 'armor' ? 'Großes Schild' : k === 'armor25' ? 'Kleines Schild' : k === 'medkit' ? 'Kleines Medikit' : k === 'bigmed' ? 'Großes Medikit' : `${parseWeapon(k).name} (${RARITY_NAMES[parseWeapon(k).tier]})`;
 
 // ---------- Spiel ----------
 
@@ -284,6 +291,7 @@ export class Game {
   /** Was der Spieler gerade aufhebt (Ring-Fortschritt) */
   pick: { loot: Loot; t: number; total: number } | null = null;
   nextPickup = 0;
+  private nextAmmoFit = 0;
   nextZoneTick = 0;
   private ids = 1;
 
@@ -297,7 +305,7 @@ export class Game {
     this.houses = map.houses;
     this.grid = Array.from({ length: GRID * GRID }, () => []);
     for (const o of map.obstacles) this.addObstacle(o);
-    for (const l of map.loot) this.spawnLoot(l.x, l.y, l.kind, false);
+    for (const l of map.loot) { const sl = this.spawnLoot(l.x, l.y, l.kind, false); if (l.kind.startsWith('a:')) sl.fresh = true; }
 
     // Flugroute quer über die Karte
     const a = 400 + Math.random() * (WORLD - 800), b = 400 + Math.random() * (WORLD - 800);
@@ -547,6 +555,10 @@ export class Game {
       this.nextPickup = now + 100;
       this.updatePickups();
     }
+    if (now >= this.nextAmmoFit) {
+      this.nextAmmoFit = now + 500;
+      this.fitAmmo();
+    }
     if (now >= this.nextZoneTick) {
       this.nextZoneTick = now + 500;
       this.zoneDamage();
@@ -749,18 +761,7 @@ export class Game {
     if (this.input.pickup && this.nearbyWeapon && !this.nearbyWeapon.taken && (!this.pick || this.pick.loot !== this.nearbyWeapon)) {
       this.pick = { loot: this.nearbyWeapon, t: 0, total: PICK_TIME.weapon };
     }
-    if (this.input.swap) this.swapWeapon(f);
     this.updatePlayerPick(f, dt);
-  }
-
-  swapWeapon(f: Fighter) {
-    if (!f.backup) return;
-    const cur = { w: f.weapon, mag: f.mag };
-    f.weapon = f.backup.w;
-    f.mag = f.backup.mag;
-    f.backup = cur;
-    f.reloading = false;
-    this.events.push({ type: 'weapon', f });
   }
 
   /** nach dem Tod: Mörder zuschauen, sonst irgendeinem Überlebenden */
@@ -907,7 +908,8 @@ export class Game {
   }
 
   private tryFire(f: Fighter, now: number) {
-    const w = f.weapon;
+    // Bots mit leerer Waffe ohne Vorrat schlagen mit den Fäusten zu
+    const w = f.dry && !f.isPlayer ? WEAPONS.fists : f.weapon;
     if (w.id === 'fists') {
       if (now - f.lastShot < w.rate) return;
       f.lastShot = now;
@@ -1132,14 +1134,17 @@ export class Game {
     if (attacker && !self) attacker.kills++;
     const drops: LootKind[] = [];
     if (f.weapon.id !== 'fists') drops.push(wKind(f.weapon.id, f.weapon.tier));
-    if (f.ammo >= 15) drops.push('ammo');
+    // die ganze Munition fällt heraus, je Sorte ein Stapel
+    const amounts = new Map<number, number>();
+    for (const t of AMMO_TYPES) if (f.bag[t] > 0) { amounts.set(drops.length, f.bag[t]); drops.push(`a:${t}`); f.bag[t] = 0; }
     if (f.armor >= 50) drops.push('armor');
     else if (f.armor >= 20) drops.push('armor25');
-    if (f.backup && f.backup.w.id !== 'pistol') drops.push(wKind(f.backup.w.id, f.backup.w.tier));
     const off = Math.random() * Math.PI;
     drops.forEach((k, i) => {
       const a = off + (i / drops.length) * Math.PI * 2;
-      this.spawnLoot(f.x + Math.cos(a) * 32, f.y + Math.sin(a) * 32, k);
+      const r = drops.length > 4 ? 40 : 32;
+      const l = this.spawnLoot(f.x + Math.cos(a) * r, f.y + Math.sin(a) * r, k);
+      if (amounts.has(i)) l.amount = amounts.get(i);
     });
     f.downed = false;
     const alive = this.aliveCount();
@@ -1716,16 +1721,24 @@ export class Game {
   }
 
   private isUseful(f: Fighter, k: LootKind) {
-    if (k === 'ammo' || k === 'ammo6') return f.ammo < 90;
+    const at = ammoKind(k);
+    if (at) {
+      if (f.bag[at] >= AMMO[at].max) return false;
+      // Bots: nur Munition für die eigene Waffe, bis der Vorrat gut gefüllt ist
+      return f.isPlayer || (ammoOf(f.weapon.id) === at && f.bag[at] < AMMO[at].max * 0.7);
+    }
     if (k === 'armor' || k === 'armor25') return f.armor < 100;
     // Heilung wird sofort verbraucht: nur nützlich, wenn Leben fehlt
     if (k === 'medkit') return f.hp < (f.isPlayer ? 100 : 85);
     if (k === 'bigmed') return f.hp < (f.isPlayer ? 100 : 60);
+    // leere Waffe ohne Vorrat: jede andere Waffe hilft (kommt mit vollem Magazin)
+    if (f.dry) return true;
     return weaponScore(parseWeapon(k)) > weaponScore(f.weapon) + 0.01;
   }
 
+  /** ohne Waffe oder mit leerer Waffe */
   private hasNoWeapon(f: Fighter) {
-    return f.weapon.id === 'fists';
+    return f.weapon.id === 'fists' || f.dry;
   }
 
   private findUsefulTarget(f: Fighter, safe: Circle): Target | null {
@@ -1735,8 +1748,8 @@ export class Game {
     const unarmed = this.hasNoWeapon(f);
     for (const l of this.loot) {
       if (l.taken || !this.isUseful(f, l.kind)) continue;
-      // unbewaffnet: nur Waffen zählen, und die stark bevorzugt
-      if (unarmed && !l.kind.startsWith('w:')) continue;
+      // unbewaffnet: nur Waffen (oder Munition für die leere Waffe) zählen, und die stark bevorzugt
+      if (unarmed && !l.kind.startsWith('w:') && ammoKind(l.kind) !== ammoOf(f.weapon.id)) continue;
       const d = ((l.x - f.x) ** 2 + (l.y - f.y) ** 2) * (unarmed ? 0.25 : 1);
       if (d < bestD && inSafe(l.x, l.y)) { best = l; bestD = d; }
     }
@@ -1756,6 +1769,35 @@ export class Game {
   }
 
   // ---------- Loot & Kisten ----------
+
+  /**
+   * Karten-Munition wird beim ersten Näherkommen eines bewaffneten Kämpfers zu 60 %
+   * auf dessen Sorte umgestellt. Nur außer Sicht des Spielers, damit nichts sichtbar wechselt.
+   */
+  private fitAmmo() {
+    const pl = this.player;
+    for (const l of this.loot) {
+      if (!l.fresh || l.taken) continue;
+      let best: Fighter | null = null, bd = 1500 * 1500, tooClose = false;
+      for (const f of this.fighters) {
+        if (!f.alive || f.phase !== 'ground') continue;
+        const d = (f.x - l.x) ** 2 + (f.y - l.y) ** 2;
+        if (d < 800 * 800 || (f === pl && d < 1100 * 1100)) { tooClose = true; break; }
+        if (f.weapon.id !== 'fists' && d < bd) { bd = d; best = f; }
+      }
+      if (pl && pl.alive && pl.phase !== 'ground' && (pl.x - l.x) ** 2 + (pl.y - l.y) ** 2 < 1300 * 1300) tooClose = true;
+      if (tooClose || !best) continue;
+      l.fresh = false;
+      if (Math.random() < 0.6) {
+        const t = ammoOf(best.weapon.id)!;
+        if (l.kind !== `a:${t}`) {
+          l.kind = `a:${t}`;
+          this.events.push({ type: 'take', loot: l });
+          this.events.push({ type: 'loot', loot: l });
+        }
+      }
+    }
+  }
 
   private updatePickups() {
     this.nearbyWeapon = null;
@@ -1807,21 +1849,29 @@ export class Game {
     o.taken = true;
     o.progress = 1;
     const w = Math.random();
-    const extras: LootKind[] = ['armor25', 'armor25', 'armor', 'medkit', 'ammo', 'bigmed'];
+    const extras: LootKind[] = ['armor25', 'armor25', 'armor', 'medkit', 'bigmed'];
     const pickExtra = () => extras[Math.floor(Math.random() * extras.length)];
-    let kinds: LootKind[];
+    let gun: GunId, rarity: number, packs = 1;
+    const rest: LootKind[] = [];
     if (o.kind === 'airdrop') {
-      kinds = [wKind(w < 0.5 ? 'minigun' : 'rocket', Math.random() < 0.15 ? 5 : 4), 'armor', 'bigmed', 'ammo'];
+      gun = w < 0.5 ? 'minigun' : 'rocket'; rarity = Math.random() < 0.15 ? 5 : 4; packs = 2;
+      rest.push('armor', 'bigmed');
     } else if (o.kind === 'chest' && o.gold) {
       // goldene Truhe (Rathaus, Tempel): legendäre Waffe, großes Schild, großes Medikit
-      kinds = [wKind(w < 0.3 ? 'rifle' : w < 0.55 ? 'shotgun' : w < 0.8 ? 'smg' : 'sniper', 5), 'armor', 'bigmed', 'ammo6'];
+      gun = w < 0.3 ? 'rifle' : w < 0.55 ? 'shotgun' : w < 0.8 ? 'smg' : 'sniper'; rarity = 5; packs = 2;
+      rest.push('armor', 'bigmed');
     } else if (o.kind === 'chest') {
-      kinds = [wKind(w < 0.28 ? 'smg' : w < 0.5 ? 'shotgun' : w < 0.85 ? 'rifle' : 'sniper', rollRarity(Math.random, CHEST_RARITY)), 'ammo', pickExtra()];
-      if (Math.random() < 0.4) kinds.push(pickExtra());
+      gun = w < 0.28 ? 'smg' : w < 0.5 ? 'shotgun' : w < 0.85 ? 'rifle' : 'sniper'; rarity = rollRarity(Math.random, CHEST_RARITY);
+      rest.push(pickExtra());
+      if (Math.random() < 0.4) rest.push(pickExtra());
     } else {
-      kinds = [wKind(w < 0.32 ? 'smg' : w < 0.56 ? 'shotgun' : w < 0.9 ? 'rifle' : 'sniper', rollRarity(Math.random, CRATE_RARITY)), pickExtra()];
-      if (Math.random() < 0.35) kinds.push(pickExtra());
+      gun = w < 0.32 ? 'smg' : w < 0.56 ? 'shotgun' : w < 0.9 ? 'rifle' : 'sniper'; rarity = rollRarity(Math.random, CRATE_RARITY);
+      rest.push(pickExtra());
+      if (Math.random() < 0.35) rest.push(pickExtra());
     }
+    // immer Munition passend zur Waffe darin
+    const at = AMMO_OF[gun];
+    const kinds: LootKind[] = [wKind(gun, rarity), `a:${at}`, ...rest];
     const off = Math.random() * Math.PI * 2;
     const hi = this.houseAt(o.x, o.y);
     const insideChest = (x: number, y: number) => Math.abs(x - o.x) < o.w / 2 + 30 && Math.abs(y - o.y) < o.h / 2 + 30;
@@ -1855,7 +1905,8 @@ export class Game {
         }
       }
       taken.push(p);
-      this.spawnLoot(p.x, p.y, k, true, { x: o.x, y: o.y });
+      const sl = this.spawnLoot(p.x, p.y, k, true, { x: o.x, y: o.y });
+      if (i === 1) sl.amount = AMMO[at].pack * packs;
     });
     const byPlayer = !!o.playerNear;
     if (byPlayer) { if (o.kind === 'airdrop') this.stats.airdrops++; else this.stats.chests++; }
@@ -1873,7 +1924,7 @@ export class Game {
       for (const l of this.loot) {
         if (l.taken) continue;
         if (l.kind.startsWith('w:')) {
-          if (!this.input.autoWeapon || !standing || l.kind === wKind(f.weapon.id, f.weapon.tier) || (f.backup && l.kind === wKind(f.backup.w.id, f.backup.w.tier))) continue;
+          if (!this.input.autoWeapon || !standing || l.kind === wKind(f.weapon.id, f.weapon.tier) ) continue;
         } else if (!this.isUseful(f, l.kind)) continue;
         const d = (l.x - f.x) ** 2 + (l.y - f.y) ** 2;
         if (d < bd) { bd = d; best = l; }
@@ -1894,10 +1945,18 @@ export class Game {
 
   tryPickup(f: Fighter, l: Loot, manual: boolean): boolean {
     const k = l.kind;
-    if (k === 'ammo' || k === 'ammo6') {
-      if (f.ammo >= 150) return false;
-      // 6er-Packung gibt doppelt so viel
-      f.ammo = Math.min(k === 'ammo6' ? 220 : 180, f.ammo + (k === 'ammo6' ? 80 : 40));
+    const at = ammoKind(k);
+    if (at) {
+      const max = AMMO[at].max, have = l.amount ?? AMMO[at].pack;
+      if (f.bag[at] >= max) return false;
+      const add = Math.min(have, max - f.bag[at]);
+      f.bag[at] += add;
+      if (add < have) {
+        // passt nicht alles: der Rest bleibt liegen
+        l.amount = have - add;
+        if (f.isPlayer) this.events.push({ type: 'pickup', f, kind: k });
+        return true;
+      }
     } else if (k === 'armor' || k === 'armor25') {
       if (f.armor >= 100) return false;
       f.armor = Math.min(100, f.armor + (k === 'armor' ? 50 : 25));
@@ -1910,11 +1969,14 @@ export class Game {
       if (f.isPlayer) this.stats.heals++;
     } else {
       const w = parseWeapon(k);
-      if (!manual && (f.isPlayer || weaponScore(w) <= weaponScore(f.weapon) + 0.01)) return false;
+      if (!manual && (f.isPlayer || (!f.dry && weaponScore(w) <= weaponScore(f.weapon) + 0.01))) return false;
       const old = f.weapon;
       f.weapon = w;
       f.mag = w.mag;
       f.reloading = false;
+      // volles Magazin plus kleine Startmenge der passenden Sorte
+      const wt = AMMO_OF[w.id as GunId];
+      f.bag[wt] = Math.max(f.bag[wt], AMMO[wt].start);
       this.events.push({ type: 'weapon', f });
       if (old.id === 'fists') {
         // erste Waffe: Fäuste werden einfach ersetzt

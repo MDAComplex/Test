@@ -28,7 +28,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   shotgun: { id: 'shotgun', name: 'Schrotflinte', damage: 8.5, rate: 850, range: 230, speed: 900, spread: 0.3, mag: 5, reload: 1900, pellets: 6, tier: 2, length: 30 , moveMul: 0.92, twoHanded: true },
   rifle: { id: 'rifle', name: 'Sturmgewehr', damage: 11.9, rate: 150, range: 405, speed: 1150, spread: 0.06, mag: 25, reload: 1700, pellets: 1, tier: 3, length: 34 , moveMul: 0.9, twoHanded: true },
   sniper: { id: 'sniper', name: 'Scharfschützengewehr', damage: 63.75, rate: 1300, range: 639, speed: 1700, spread: 0, mag: 4, reload: 2300, pellets: 1, tier: 4, length: 42 , moveMul: 0.84, twoHanded: true },
-  minigun: { id: 'minigun', name: 'Minigun', damage: 5.95, rate: 55, range: 378, speed: 1250, spread: 0.11, mag: 150, reload: 3600, pellets: 1, tier: 5, length: 40, moveMul: 0.72, twoHanded: true },
+  minigun: { id: 'minigun', name: 'Minigun', damage: 5.95, rate: 55, range: 378, speed: 1250, spread: 0.11, mag: 100, reload: 3000, pellets: 1, tier: 5, length: 40, moveMul: 0.72, twoHanded: true },
   rocket: { id: 'rocket', name: 'Raketenwerfer', damage: 63.75, rate: 1500, range: 378, speed: 620, spread: 0.02, mag: 1, reload: 2400, pellets: 1, tier: 5, length: 44, moveMul: 0.8, twoHanded: true, splash: 120 },
 };
 
@@ -42,6 +42,25 @@ export const DMG_MUL: Record<number, number> = { 0: 1, 1: 0.82, 2: 0.91, 3: 1, 4
 const TYPE_RANK: Record<WeaponId, number> = { fists: 0, pistol: 1, smg: 2, shotgun: 2.1, rifle: 3, sniper: 3, minigun: 5, rocket: 5 };
 
 export type GunId = Exclude<WeaponId, 'fists'>;
+
+/** Munitionsarten: jede Waffe nutzt genau eine */
+export type AmmoType = 'light' | 'medium' | 'shells' | 'heavy' | 'rockets';
+export const AMMO_TYPES: AmmoType[] = ['light', 'medium', 'shells', 'heavy', 'rockets'];
+export const AMMO: Record<AmmoType, { name: string; pack: number; max: number; start: number; color: string }> = {
+  light: { name: 'Leichte Munition', pack: 30, max: 180, start: 36, color: '#ffd23f' },
+  medium: { name: 'Mittlere Munition', pack: 25, max: 150, start: 30, color: '#4fd06d' },
+  shells: { name: 'Schrot', pack: 8, max: 30, start: 8, color: '#ff5a4e' },
+  heavy: { name: 'Schwere Munition', pack: 4, max: 16, start: 4, color: '#4f9bff' },
+  rockets: { name: 'Raketen', pack: 1, max: 4, start: 1, color: '#b8bec8' },
+};
+export const AMMO_OF: Record<GunId, AmmoType> = { pistol: 'light', smg: 'light', rifle: 'medium', minigun: 'medium', shotgun: 'shells', sniper: 'heavy', rocket: 'rockets' };
+export type AmmoLoot = `a:${AmmoType}`;
+export const ammoOf = (id: WeaponId): AmmoType | null => (id === 'fists' ? null : AMMO_OF[id]);
+/** Munition am Boden: Verteilung der Sorten */
+export function rollAmmo(r: () => number): AmmoType {
+  const v = r();
+  return v < 0.32 ? 'light' : v < 0.62 ? 'medium' : v < 0.8 ? 'shells' : v < 0.94 ? 'heavy' : 'rockets';
+}
 export type WeaponLoot = `w:${GunId}:${Rarity}`;
 
 const cache = new Map<string, WeaponDef>();

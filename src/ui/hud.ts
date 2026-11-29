@@ -7,7 +7,7 @@ import { Renderer } from '../render/renderer';
 import { loadStats } from '../storage';
 import { Settings, loadSettings, saveSettings } from '../settings';
 import { Sfx } from '../sfx';
-import { WEAPONS, TIER_COLORS, WeaponId, parseWeapon, RARITY_NAMES } from '../weapons';
+import { WEAPONS, TIER_COLORS, WeaponId, parseWeapon, RARITY_NAMES, AMMO, ammoOf } from '../weapons';
 import { Preview } from './preview';
 import { portrait, gunIcon } from './portrait';
 import { Victory } from './victory';
@@ -67,6 +67,7 @@ export class Hud {
   private touch = window.matchMedia('(hover: none)').matches;
   profile: Profile = loadProfile();
   private stepDist = 0;
+  private ammoLow = false;
   private lastStepPos = { x: 0, y: 0 };
   private zoneBeep = 0;
   private wasReloading = false;
@@ -684,7 +685,7 @@ export class Hud {
           }
           break;
         case 'pickup':
-          if (ev.kind === 'ammo' || ev.kind === 'ammo6') this.sfx.pickup(); else this.sfx.pickupKind(ev.kind);
+          if (ev.kind.startsWith('a:')) this.sfx.pickup(); else this.sfx.pickupKind(ev.kind);
           break;
         case 'crate':
           if (dist(ev.o.x, ev.o.y) < 300) this.sfx.crate();
@@ -990,13 +991,6 @@ export class Hud {
     }
     if (p.reloading && !this.wasReloading) this.sfx.reload();
     this.wasReloading = p.reloading;
-    // zweiter Waffenplatz
-    this.e.altslot.classList.add('hidden');
-    if (p.backup) {
-      this.e.altname.textContent = p.backup.w.name;
-      this.e.altname.style.color = hex(TIER_COLORS[p.backup.w.tier]);
-      this.e.altslot.querySelector('.altkey')!.textContent = this.touch ? 'Tippen' : 'Q';
-    }
     // Teamleiste
     for (const t of this.teamRows) {
       const f = t.f;
@@ -1030,6 +1024,12 @@ export class Hud {
       this.hud.querySelector('.wslot')!.classList.toggle('gun', !fists);
     }
     this.e.ammo.textContent = p.weapon.id === 'fists' ? 'Nahkampf' : p.reloading ? 'Lädt…' : `${p.mag} / ${p.ammo}`;
+    // Munition in der Farbe ihrer Sorte; fast leer: rot und kurzes Blinken
+    const at = ammoOf(p.weapon.id);
+    const low = !!at && p.ammo < p.weapon.mag && !p.reloading;
+    this.e.ammo.style.color = !at ? '' : low ? '#ff4b3e' : AMMO[at].color;
+    if (low && !this.ammoLow) { this.e.ammo.classList.remove('blink'); void this.e.ammo.offsetWidth; this.e.ammo.classList.add('blink'); }
+    this.ammoLow = low;
     this.e.hpBar.style.width = `${Math.max(0, p.hp)}%`;
     this.e.hpBar.style.background = p.hp > 50 ? '' : p.hp > 25 ? '#ffcc00' : '#ff3b30';
     this.e.hpText.textContent = String(Math.ceil(Math.max(0, p.hp)));

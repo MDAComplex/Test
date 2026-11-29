@@ -89,8 +89,36 @@ describe('Waffen', () => {
     expect(p.weapon.id).toBe('rifle');
     g.tryPickup(p, g.spawnLoot(p.x, p.y, 'w:smg:2'), true);
     expect(p.weapon.id).toBe('smg');
-    expect(p.backup).toBeNull();
     expect(g.loot.some((l) => !l.taken && l.kind === 'w:rifle:3')).toBe(true);
+  });
+
+  it('Munition: fünf Sorten, Waffe gibt Startmenge, Maximum und Rest bleibt liegen', () => {
+    const { g, p } = groundGame();
+    g.tryPickup(p, g.spawnLoot(p.x, p.y, 'w:sniper:3'), true);
+    expect(p.mag).toBe(4);
+    expect(p.bag.heavy).toBe(4);
+    expect(p.ammo).toBe(4);
+    // fremde Sorte zählt nicht für das Gewehr
+    g.tryPickup(p, g.spawnLoot(p.x, p.y, 'a:light'), false);
+    expect(p.bag.light).toBe(30);
+    expect(p.ammo).toBe(4);
+    // großer Stapel: nur bis zum Maximum, der Rest bleibt liegen
+    const big = g.spawnLoot(p.x, p.y, 'a:heavy'); big.amount = 20;
+    g.tryPickup(p, big, false);
+    expect(p.bag.heavy).toBe(16);
+    expect(big.taken).toBe(false);
+    expect(big.amount).toBe(8);
+    expect(g.tryPickup(p, big, false)).toBe(false);
+  });
+
+  it('Munition: Besiegte lassen alle Sorten fallen, Truhen haben passende Munition', () => {
+    const { g, p } = groundGame();
+    const bot = g.fighters.find((f) => !f.isPlayer)!;
+    bot.x = p.x + 200; bot.y = p.y; bot.phase = 'ground';
+    bot.bag.light = 50; bot.bag.shells = 7;
+    (g as any).kill(bot, p, 'Test');
+    const drops = g.loot.filter((l) => !l.taken && l.kind.startsWith('a:') && Math.hypot(l.x - bot.x, l.y - bot.y) < 80);
+    expect(drops.map((l) => [l.kind, l.amount]).sort()).toEqual([['a:light', 50], ['a:shells', 7]]);
   });
 });
 

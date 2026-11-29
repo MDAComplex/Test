@@ -133,10 +133,10 @@ describe('Beute am Ufer', () => {
   it('fällt nicht ins Wasser', () => {
     const g = new Game(generateMap(9));
     const w = g.map.river.water[Math.floor(g.map.river.water.length / 2)];
-    const l = g.spawnLoot(w.x, w.y, 'ammo');
+    const l = g.spawnLoot(w.x, w.y, 'a:light');
     expect(inWater(g.map, l.x, l.y)).toBe(false);
     const pd = g.map.ponds[0];
-    if (pd) { const l2 = g.spawnLoot(pd.x, pd.y, 'ammo'); expect(inWater(g.map, l2.x, l2.y)).toBe(false); }
+    if (pd) { const l2 = g.spawnLoot(pd.x, pd.y, 'a:light'); expect(inWater(g.map, l2.x, l2.y)).toBe(false); }
   });
 });
 
