@@ -2,7 +2,7 @@
 Unicode true
 !include "MUI2.nsh"
 Name "Zone Rush"
-OutFile "release\ZoneRush-Setup-1.0.0.exe"
+OutFile "release\ZoneRush-Setup-1.1.0.exe"
 InstallDir "$LOCALAPPDATA\Programs\Zone Rush"
 InstallDirRegKey HKCU "Software\ZoneRush" "InstallDir"
 RequestExecutionLevel user
@@ -43,7 +43,7 @@ Section "Install"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ZoneRush" "UninstallString" "$\"$INSTDIR\Deinstallieren.exe$\""
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ZoneRush" "DisplayIcon" "$INSTDIR\Zone Rush.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ZoneRush" "Publisher" "Zone Rush"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ZoneRush" "DisplayVersion" "1.0.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ZoneRush" "DisplayVersion" "1.1.0"
 SectionEnd
 
 Section "Uninstall"
