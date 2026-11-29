@@ -278,6 +278,8 @@ export const lootLabel = (k: LootKind) =>
 // ---------- Spiel ----------
 
 const NAV_CACHE = new WeakMap<MapData, Nav>();
+/** Bildausschnitt der Spieler-Kamera relativ zur Figur (Welt-Einheiten): Bots sehen genau so viel */
+export const inView = (dx: number, dy: number, k = 1) => dy > -335 * k && dy < 215 * k && Math.abs(dx) < (400 + Math.max(0, -dy) * 0.4) * k;
 
 export class Game {
   map: MapData;
@@ -969,7 +971,7 @@ export class Game {
     }
 
     // Bots drehen sich mit begrenzter Geschwindigkeit (wie ein Mensch mit der Maus)
-    const maxTurn = (5.5 + 3.5 * f.skill) * this.dt;
+    const maxTurn = (8 + 4 * f.skill) * this.dt;
     const turn = (to: number, k: number) => { const s = wrap(to - f.aim) * k; f.aim += clamp(s, -maxTurn, maxTurn); };
     if (f.target) {
       turn(Math.atan2(f.target.y - f.y, f.target.x - f.x) + f.aimError, 0.35);
@@ -1020,19 +1022,19 @@ export class Game {
         if (d >= bestD || (o.inBush && d > 140 && now - o.lastFiredAt > 900) || !this.hasLOS(f.x, f.y, o.x, o.y)) continue;
         best = o; bestD = d; continue;
       }
-      // Wahrnehmung der Bots: Sichtkegel nach vorne, ganz nah spürt man jeden,
-      // wer schießt oder rennt, ist zu hören (dann dreht sich der Bot dorthin)
-      const ang = Math.atan2(o.y - f.y, o.x - f.x);
-      const tracked = o === f.target || (f.memory?.who === o && now - f.memory.t < 2000) || (o === f.lastAttacker && now - f.lastHitAt < 2500);
-      const inView = Math.abs(wrap(ang - f.aim)) < 1.22;
-      const loud = (now - o.lastFiredAt < 1200 && raw < 750) || (o.moving && Math.hypot(o.vx, o.vy) > 105 && raw < 300);
-      if (!tracked && !inView && raw > 110) {
-        if (loud && raw < heardD) { heardD = raw; heard = o; }
+      // Wahrnehmung der Bots: genau wie dein Bildschirm (rundum, auch hinter sich),
+      // aber nicht unter fremde Dächer und nicht in Büsche hinein
+      if (!this.sees(f, o, now)) {
+        // außerhalb des Bildschirms: nur Schüsse sind zu hören
+        if (now - o.lastFiredAt < 1200 && raw < 750 && raw < heardD) { heardD = raw; heard = o; }
         continue;
       }
       if (d >= bestD) continue;
-      if (o.inBush && d > 140 && now - o.lastFiredAt > 900) continue;
-      if (!this.hasLOS(f.x, f.y, o.x, o.y)) { if (loud && raw < heardD && !inView) { heardD = raw; heard = o; } continue; }
+      // sichtbar, aber hinter einem Hindernis: Position bekannt (wie für dich), schießen geht erst mit freier Linie
+      if (!this.hasLOS(f.x, f.y, o.x, o.y)) {
+        if (!f.memory || f.memory.who === o || now - f.memory.t > 1500) f.memory = { who: o, x: o.x, y: o.y, t: now };
+        continue;
+      }
       best = o;
       bestD = d;
     }
@@ -1043,9 +1045,9 @@ export class Game {
       if (!f.memory || now - f.memory.t > 1500) f.memory = { who: heard, x: heard.x + (Math.random() - 0.5) * 120, y: heard.y + (Math.random() - 0.5) * 120, t: now };
     }
     if (!f.isPlayer && best && best !== f.target) {
-      // Überraschung: wer den Gegner nicht schon im Blick hatte, braucht etwas, um zu reagieren
+      // Reaktionszeit wie bei einem Menschen, wenn jemand neu auftaucht
       const known = f.memory?.who === best && now - f.memory.t < 3000;
-      if (!known) f.targetSince = now + (120 + Math.random() * 330) / f.skill;
+      if (!known) f.targetSince = now + (80 + Math.random() * 220) / f.skill;
     }
     return best;
   }
@@ -1938,6 +1940,19 @@ export class Game {
     return Number.isNaN(f.endX) ? null : { x: f.endX, y: f.endY };
   }
 
+  /**
+   * Sieht f den Kämpfer o? Gleicher Ausschnitt wie die Spieler-Kamera (schräg von oben:
+   * nach oben weiter als nach unten), Leute unter einem fremden Dach und im Busch sind nicht zu sehen.
+   */
+  sees(f: Fighter, o: { x: number; y: number; inBush?: boolean; lastFiredAt?: number }, now: number) {
+    const dx = o.x - f.x, dy = o.y - f.y;
+    if (!inView(dx, dy)) return false;
+    const oh = this.houseAt(o.x, o.y);
+    if (oh >= 0 && oh !== this.houseAt(f.x, f.y)) return false;
+    if (o.inBush && Math.hypot(dx, dy) > 140 && now - (o.lastFiredAt ?? -1e9) > 900) return false;
+    return true;
+  }
+
   /** Gegner, gegen den ein Kämpfer gerade kämpft */
   private foeOf(x: Fighter): Fighter | null {
     const now = this.time;
@@ -2159,7 +2174,7 @@ export class Game {
       // kein Röntgenblick: Loot im Haus kennt man erst, wenn man drin ist oder durch die Tür schaut
       if (l.house === undefined) l.house = this.houseAt(l.x, l.y);
       if (l.house >= 0 && l.house !== myHouse && !this.lookedInto(f, l.house)) continue;
-      if (l.house < 0 && myHouse >= 0 && (l.x - f.x) ** 2 + (l.y - f.y) ** 2 > 260 * 260) continue;
+      if (l.house < 0 && (myHouse >= 0 ? (l.x - f.x) ** 2 + (l.y - f.y) ** 2 > 260 * 260 : !inView(l.x - f.x, l.y - f.y, 1.25))) continue;
       // unbewaffnet: nur Waffen (oder Munition für die leere Waffe) zählen, und die stark bevorzugt
       if (unarmed && !l.kind.startsWith('w:') && ammoKind(l.kind) !== ammoOf(f.weapon.id)) continue;
       const d = ((l.x - f.x) ** 2 + (l.y - f.y) ** 2) * (unarmed ? 0.25 : 1);

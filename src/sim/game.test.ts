@@ -441,4 +441,16 @@ describe('Raketenwerfer', () => {
     p.alive = false;
     expect((g as any).teamLead(mates[1])).toBe(mates[0]);
   });
+
+  it('Bots sehen wie du: auch hinter sich, aber nicht außerhalb des Bildschirms', () => {
+    const { g, p } = groundGame();
+    const bot = g.fighters.find((f) => !f.isPlayer)!;
+    bot.alive = true; bot.phase = 'ground'; bot.weapon = weaponOf('rifle', 3); bot.mag = 25;
+    bot.x = p.x + 200; bot.y = p.y; bot.aim = 0; // schaut vom Spieler weg
+    const ft = (g as any).findTarget.bind(g);
+    expect(ft(bot, g.time)).toBe(p);
+    expect(g.sees(bot, { x: bot.x + 600, y: bot.y }, g.time)).toBe(false);
+    expect(g.sees(bot, { x: bot.x, y: bot.y - 300 }, g.time)).toBe(true);
+    expect(g.sees(bot, { x: bot.x, y: bot.y + 300 }, g.time)).toBe(false);
+  });
 });
