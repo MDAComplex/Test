@@ -103,6 +103,15 @@ export class Sfx {
   victory() { this.fx('confetti'); }
   pickupKind(kind: string) { if (!this.ok()) return; this.fx(kind === 'armor' || kind === 'armor25' ? 'shield' : kind === 'medkit' || kind === 'bigmed' ? 'medkit' : kind.startsWith('w:') ? 'weapon' : 'medkit'); }
   hurt() { if (this.ok()) { this.tone(180, 90, 0.15, 0.3, 'sawtooth'); } }
+  /** leiser, kurzer Klick in den Menüs */
+  click() { if (this.ok()) this.tone(1500, 1150, 0.035, 0.06, 'sine'); }
+  /** Pass-Boxen: Rütteln und Aufspringen mit Glitzern */
+  ui(k: string) {
+    if (!this.ok()) return;
+    if (k === 'boxShake') { for (let i = 0; i < 6; i++) setTimeout(() => this.tone(260 + i * 30, 220, 0.05, 0.08, 'triangle'), i * 170); }
+    else if (k === 'boxOpen') { [660, 880, 1100, 1320, 1760].forEach((f, i) => setTimeout(() => this.tone(f, f * 1.01, 0.32, 0.09, 'sine'), i * 55)); this.tone(180, 90, 0.25, 0.12, 'triangle'); }
+    else if (k === 'click') this.click();
+  }
   pickup() { if (this.ok()) { this.tone(620, 980, 0.12, 0.2, 'triangle'); } }
   crate() { if (this.ok()) { this.burst(500, 0.7, 0.25, 0.4, 'lowpass'); this.tone(520, 1040, 0.25, 0.18, 'triangle'); } }
   jump() { if (this.ok()) this.burst(500, 0.4, 0.8, 0.35, 'lowpass'); }

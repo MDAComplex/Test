@@ -1,3 +1,4 @@
+import type { Accessory } from '../render/outfits';
 import * as THREE from 'three';
 import { ChuteDesign, WHITE_CHUTE } from '../chute';
 import { buildCharacter, buildChute, animateRig, makeToon, CharKind, ChuteKind, Outfit, HairStyle } from '../render/character';
@@ -6,7 +7,7 @@ import { buildGun } from '../render/guns';
 import type { WeaponId } from '../weapons';
 import type { WrapId } from '../wraps';
 
-export interface PreviewExtra { emote?: EmoteId | null; gun?: { id: WeaponId; tier: number; wrap: WrapId } | null; hair?: HairStyle; hairColor?: number }
+export interface PreviewExtra { emote?: EmoteId | null; gun?: { id: WeaponId; tier: number; wrap: WrapId } | null; hair?: HairStyle; hairColor?: number; accessory?: Accessory }
 
 /** kleine 3D-Vorschau der eigenen Figur im Spind (eigener Renderer, nur solange offen) */
 export class Preview {
@@ -69,6 +70,7 @@ export class Preview {
   private yaw = 0;
   private podGlow: THREE.Mesh | null = null;
   private yawVel = 0;
+  private chuteKind: ChuteKind = 'round';
 
   private extra: PreviewExtra = {};
   set(kind: CharKind, color: number, chute: ChuteKind, showChute: boolean, outfit: Outfit = 'none', design: ChuteDesign = WHITE_CHUTE, extra: PreviewExtra = {}) {
@@ -76,7 +78,7 @@ export class Preview {
     this.disposables.forEach((d) => d.dispose());
     this.disposables = [];
     this.holder.clear();
-    this.rig = buildCharacter({ kind, shirt: color, seed: 11, gradient: this.gradient, toon: this.toon, outfit, hair: extra.hair, hairColor: extra.hairColor });
+    this.rig = buildCharacter({ kind, shirt: color, seed: 11, gradient: this.gradient, toon: this.toon, outfit, hair: extra.hair, hairColor: extra.hairColor, accessory: extra.accessory });
     this.holder.add(this.rig.body);
     this.disposables.push(...this.rig.mats);
     const c = buildChute(chute, design, this.gradient, new THREE.LineBasicMaterial({ color: 0x4a4a4a }));
@@ -85,6 +87,7 @@ export class Preview {
     this.chute.visible = showChute;
     this.disposables.push(...c.disposables);
     this.showChute = showChute;
+    this.chuteKind = chute;
     if (extra.gun) this.rig.gunKick.add(buildGun(extra.gun.id, extra.gun.tier, this.gradient, extra.gun.wrap));
     this.resize();
   }
@@ -100,8 +103,14 @@ export class Preview {
       this.camera.position.set(far, 1.35, 0.4);
       this.camera.lookAt(0, 1.12, 0);
     } else {
-      this.camera.position.set(far * 0.75, this.showChute ? 4.2 : 1.9, far * 0.65);
-      this.camera.lookAt(0, this.showChute ? 2.9 : 1.15, 0);
+      if (this.showChute && this.chuteKind === 'wing') {
+        // Gleitschirm von schräg oben: Form und Muster gut sichtbar
+        this.camera.position.set(far * 0.42, 11.5, far * 0.36);
+        this.camera.lookAt(0, 2.6, 0);
+      } else {
+        this.camera.position.set(far * 0.75, this.showChute ? 4.2 : 1.9, far * 0.65);
+        this.camera.lookAt(0, this.showChute ? 2.9 : 1.15, 0);
+      }
     }
     this.camera.updateProjectionMatrix();
   }

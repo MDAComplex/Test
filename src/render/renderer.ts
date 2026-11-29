@@ -13,6 +13,7 @@ import { LootKind, RAIL_R, FOUNTAIN_R, coastPolygon, BEACH_W, ISLAND, ISLETS, la
 import { buildGround } from './ground';
 import { buildProps } from './props';
 import { WHITE_CHUTE } from '../chute';
+import { TRAILS } from '../pass';
 import { ANIM, buildCharacter, buildChute, animateRig, poseLying, poseCrawl, poseDeath, capturePose, makeToon, Rig, PoseSnap, DeathKind } from './character';
 
 const W = WORLD * S;
@@ -701,7 +702,7 @@ export class Renderer {
     shadow.position.y = 0.04;
     shadow.scale.setScalar(0.7);
     const lean = new THREE.Group();
-    const rig = buildCharacter({ kind: f.look.char, shirt: f.color, seed: f.id * 7 + 3, gradient: this.gradient, toon: this.charToon, outfit: f.look.outfit, hair: f.look.hair, hairColor: f.look.hairColor });
+    const rig = buildCharacter({ kind: f.look.char, shirt: f.color, seed: f.id * 7 + 3, gradient: this.gradient, toon: this.charToon, outfit: f.look.outfit, hair: f.look.hair, hairColor: f.look.hairColor, accessory: f.look.accessory });
     rig.gunKick.add(this.makeGun(f.weapon.id, f.weapon.tier, f.look.wrap));
     lean.add(rig.body);
     const { chute, disposables } = buildChute(f.look.chute, f.look.design ?? WHITE_CHUTE, this.gradient, this.m.line);
@@ -896,6 +897,7 @@ export class Renderer {
 
     const world = new THREE.Group();
     this.world = world;
+    this.trailPool = [];
     this.scene.add(world);
     const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, parent: THREE.Object3D = world, cast = true) => {
       const mesh = new THREE.Mesh(geo, mat);
@@ -1786,6 +1788,52 @@ export class Renderer {
     this.playerRing.receiveShadow = false;
   }
 
+  // ---------- Rauchspur beim Freifall ----------
+  private trailPool: { s: THREE.Sprite; life: number; max: number; vy: number }[] = [];
+  private trailTex: THREE.CanvasTexture | null = null;
+  private trailAcc = new Map<number, number>();
+  private updateTrails(game: Game, dt: number) {
+    if (!this.trailTex) {
+      const c = document.createElement('canvas'); c.width = c.height = 64;
+      const g = c.getContext('2d')!, gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, 'rgba(255,255,255,.95)'); gr.addColorStop(0.5, 'rgba(255,255,255,.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+      this.trailTex = new THREE.CanvasTexture(c);
+    }
+    for (const f of game.fighters) {
+      const tr = f.look.trail;
+      if (!f.alive || f.phase !== 'fall' || f.z <= CHUTE_Z || !tr || tr === 'none') continue;
+      const def = TRAILS.find((t) => t.id === tr);
+      if (!def) continue;
+      const acc = (this.trailAcc.get(f.id) ?? 0) + dt;
+      if (acc < 0.035) { this.trailAcc.set(f.id, acc); continue; }
+      this.trailAcc.set(f.id, 0);
+      let p = this.trailPool.find((q) => q.life <= 0);
+      if (!p) {
+        if (this.trailPool.length > 260) continue;
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.trailTex, transparent: true, depthWrite: false }));
+        this.world!.add(s);
+        p = { s, life: 0, max: 1, vy: 0 };
+        this.trailPool.push(p);
+      }
+      const alt = Math.random() < 0.5 && def.color2 !== undefined;
+      (p.s.material as THREE.SpriteMaterial).color.setHex(alt ? def.color2! : def.color);
+      p.s.position.set(f.x * S + (Math.random() - 0.5) * 0.4, f.z * S + 0.8, f.y * S + (Math.random() - 0.5) * 0.4);
+      p.max = p.life = 1.1 + Math.random() * 0.4;
+      p.vy = 0.6 + Math.random() * 0.6;
+      p.s.visible = true;
+    }
+    for (const p of this.trailPool) {
+      if (p.life <= 0) continue;
+      p.life -= dt;
+      const k = 1 - p.life / p.max;
+      p.s.position.y += p.vy * dt;
+      p.s.scale.setScalar(0.9 + k * 2.4);
+      (p.s.material as THREE.SpriteMaterial).opacity = Math.max(0, (1 - k) * 0.85);
+      if (p.life <= 0) p.s.visible = false;
+    }
+  }
+
   // ---------- Effekte ----------
 
   private near(x: number, y: number, m = 45) {
@@ -2066,6 +2114,7 @@ export class Renderer {
 
     for (const f of game.fighters) this.updateFighter(f, game, dt, playerHouse);
     this.updateFreefallFx(game, dt);
+    this.updateTrails(game, dt);
 
     this.playerRing.visible = p.alive && p.phase === 'ground' && !this.fpp.on;
     this.playerRing.position.set(p.x * S, 0.13, p.y * S);

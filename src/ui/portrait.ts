@@ -1,3 +1,4 @@
+import type { Accessory } from '../render/outfits';
 import * as THREE from 'three';
 import { buildCharacter, makeToon, CharKind, Outfit, HairStyle } from '../render/character';
 import { buildGun } from '../render/guns';
@@ -25,8 +26,8 @@ function setup() {
   toon = makeToon(gradient);
 }
 
-export function portrait(kind: CharKind, color: number, seed: number, outfit: Outfit = 'none', hl: { hair?: HairStyle; hairColor?: number } = {}): string {
-  const key = [kind, color, seed, outfit, hl.hair, hl.hairColor].join('|');
+export function portrait(kind: CharKind, color: number, seed: number, outfit: Outfit = 'none', hl: { hair?: HairStyle; hairColor?: number; accessory?: Accessory } = {}): string {
+  const key = [kind, color, seed, outfit, hl.hair, hl.hairColor, hl.accessory].join('|');
   const hit = cache.get(key);
   if (hit) return hit;
   try {

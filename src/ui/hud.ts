@@ -12,6 +12,10 @@ import { Preview } from './preview';
 import { portrait, gunIcon } from './portrait';
 import { Victory } from './victory';
 import { Locker } from './locker';
+import { PassScreen, ProfileScreen } from './progress';
+import { BANNERS, FRAMES, passInfo, PASS_TIERS, weeklyText } from '../pass';
+import { fullBody } from './thumbs';
+import { botNames, BODY_COLORS } from '../names';
 import type { WrapId } from '../wraps';
 import { EMOTES, EmoteId } from '../render/emotes';
 import { ANIM } from '../render/character';
@@ -76,6 +80,13 @@ export class Hud {
   private rotateEl: HTMLElement;
   private lockerEl: HTMLElement;
   private lockerUi!: Locker;
+  private passUi!: PassScreen;
+  private profileUi!: ProfileScreen;
+  /** eingeladene (Bot-)Freunde in der Gruppe */
+  party: { name: string; color: number; look: Fighter['look'] }[] = [];
+  private dailyTab: 'day' | 'week' = 'day';
+  /** 3D-Vorschauen der Freunde in der Lobby */
+  private friendPv: (Preview | null)[] = [null, null, null];
   private preview: Preview | null = null;
   private lobbyPv: Preview | null = null;
   private winEl!: HTMLElement;
@@ -152,19 +163,20 @@ export class Hud {
           </div>
           <div class="lb-logo"><div class="title">ZONE RUSH</div><div class="subtitle msub"></div></div>
           <div class="lb-actions">
-            <button class="lb-icon openlocker" aria-label="Spind"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M12 2a4 4 0 0 1 4 4h3l2 5-3 1v10H6V12l-3-1 2-5h3a4 4 0 0 1 4-4zm0 2a2 2 0 0 0-2 2h4a2 2 0 0 0-2-2z"/></svg><span>Spind</span></button>
+            <nav class="lb-nav"><button class="nv on">Spielen</button><button class="nv openlocker">Spind</button><button class="nv openpass">Pass<i class="nv-badge hidden"></i></button><button class="nv openprofile">Profil</button></nav>
             <button class="lb-icon opensettings" aria-label="Einstellungen"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg><span>Einstellungen</span></button>
             <button class="lb-icon openhelp" aria-label="Steuerung"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M3 7h18a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zm2 3v4h2v-4zm4 0v4h2v-4zm4 0v4h2v-4zm4 0v4h2v-4z"/></svg><span>Steuerung</span></button>
           </div>
         </div>
         <div class="lb-stage">
-          <button class="lb-slot" aria-label="Freund einladen"><b>+</b><small>Einladen</small></button>
+          <button class="lb-slot" data-slot="0" aria-label="Freund einladen"><b>+</b><small>Einladen</small></button>
           <div class="lb-me"><div class="lb-podium"></div><canvas class="lb-pv" aria-label="Deine Figur"></canvas><div class="lb-name">Du</div></div>
-          <button class="lb-slot" aria-label="Freund einladen"><b>+</b><small>Einladen</small></button>
+          <div class="lb-slots-r"><button class="lb-slot" data-slot="1" aria-label="Freund einladen"><b>+</b><small>Einladen</small></button><button class="lb-slot far" data-slot="2" aria-label="Freund einladen"><b>+</b><small>Einladen</small></button></div>
         </div>
         <div class="lb-bottom">
           <div class="lb-left">
-            <div class="daily"><b>Tägliche Aufgaben</b><div class="tasks"></div></div>
+            <button class="lb-pass"><div class="lp-top"><b>SAISON-PASS</b><span class="lp-tier"></span></div><div class="lp-bar"><i></i></div><small class="lp-txt"></small></button>
+            <div class="daily"><div class="dl-tabs"><button class="on" data-dt="day">Heute</button><button data-dt="week">Woche</button></div><div class="tasks"></div></div>
             <div class="stats"></div>
           </div>
           <div class="lb-play">
@@ -180,6 +192,7 @@ export class Hud {
           Wähle deinen Landepunkt, öffne Kisten, Truhen und Versorgungspakete und bleib in der Zone
           <button class="btn secondary closehelp">OK</button>
         </div>
+        <div class="invite hidden"><div class="iv-box"><b>Freund einladen</b><p>Online-Einladungen kommen, sobald es einen Spiel-Server gibt. Bis dahin kannst du einen Bot-Freund in deine Gruppe holen: Er spielt mit dir im Team.</p><div class="iv-btns"><button class="btn iv-add">BOT HINZUFÜGEN</button><button class="btn secondary iv-cancel">ABBRECHEN</button></div></div></div>
         <div class="hint portrait hidden">Tipp: Halte dein Handy quer, dann siehst du mehr vom Spielfeld</div>
       </div>`);
     this.over = $(`
@@ -229,9 +242,11 @@ export class Hud {
     this.ring = $(`<div class="pring hidden"><svg viewBox="0 0 60 60" width="60" height="60"><circle cx="30" cy="30" r="26" class="bg"/><circle cx="30" cy="30" r="26" class="fg"/></svg></div>`);
     this.lockerUi = new Locker(this.profile, () => this.closeLocker());
     this.lockerEl = this.lockerUi.el;
+    this.passUi = new PassScreen(this.profile, () => this.closeScreen(), (k) => this.sfx.ui(k));
+    this.profileUi = new ProfileScreen(this.profile, () => this.closeScreen());
     this.rotateEl = $(`<div class="screen hidden" id="rotate"><div class="rot-icon"></div><div class="subtitle">Bitte dreh dein Handy quer</div></div>`);
     this.dirsLayer = $(`<div class="dirs"></div>`);
-    document.body.append(this.labelsLayer, this.dirsLayer, this.hud, this.menu, this.over, this.winEl, this.settingsEl, this.lockerEl, this.rotateEl);
+    document.body.append(this.labelsLayer, this.dirsLayer, this.hud, this.menu, this.over, this.winEl, this.settingsEl, this.lockerEl, this.passUi.el, this.profileUi.el, this.rotateEl);
     this.labelsLayer.append(this.ring);
     this.ringArc = this.ring.querySelector('.fg') as SVGCircleElement;
     this.ringArc.style.strokeDasharray = String(RING_C);
@@ -275,7 +290,23 @@ export class Hud {
     this.menu.querySelector('.openlocker')!.addEventListener('click', () => this.openLocker());
     this.menu.querySelector('.openhelp')!.addEventListener('click', () => this.menu.querySelector('.help')!.classList.remove('hidden'));
     this.menu.querySelector('.closehelp')!.addEventListener('click', () => this.menu.querySelector('.help')!.classList.add('hidden'));
-    this.menu.querySelectorAll('.lb-slot').forEach((b) => b.addEventListener('click', () => this.notice('Online-Modus kommt bald: Dann kannst du hier Freunde einladen')));
+    this.menu.querySelectorAll<HTMLElement>('.lb-slot').forEach((b) => b.addEventListener('click', (ev) => {
+      const i = Number(b.dataset.slot);
+      if ((ev.target as HTMLElement).closest('.lb-rm')) { this.party.splice(i, 1); this.renderParty(); return; }
+      if (this.party[i]) return;
+      this.menu.querySelector('.invite')!.classList.remove('hidden');
+    }));
+    this.menu.querySelector('.iv-cancel')!.addEventListener('click', () => this.menu.querySelector('.invite')!.classList.add('hidden'));
+    this.menu.querySelector('.iv-add')!.addEventListener('click', () => { this.addFriend(); this.menu.querySelector('.invite')!.classList.add('hidden'); });
+    this.menu.querySelector('.openpass')!.addEventListener('click', () => this.openScreen('pass'));
+    this.menu.querySelector('.lb-pass')!.addEventListener('click', () => this.openScreen('pass'));
+    this.menu.querySelector('.openprofile')!.addEventListener('click', () => this.openScreen('profile'));
+    this.menu.querySelectorAll<HTMLElement>('.dl-tabs button').forEach((b) => b.addEventListener('click', () => { this.dailyTab = b.dataset.dt as 'day' | 'week'; this.renderProfile(); }));
+    // dezente Klick-Geräusche in allen Menüs
+    document.addEventListener('click', (ev) => {
+      const t = ev.target as HTMLElement;
+      if (t.closest('button, .lk-card, .ps-card') && t.closest('#menu, #locker, .pscreen, .prscreen, #over, #win, .settings, .invite')) this.sfx.click();
+    });
     this.over.querySelector('.again')!.addEventListener('click', () => { startAudio(); this.cb.play(); });
     this.over.querySelector('.tomenu')!.addEventListener('click', () => this.cb.menu());
     this.winEl.querySelector('.again')!.addEventListener('click', () => { startAudio(); this.cb.play(); });
@@ -452,7 +483,7 @@ export class Hud {
   /** Lobby ausblenden (Admin-Freiflug) */
   hideMenu() {
     this.menu.classList.add('hidden');
-    this.lobbyPv?.stop();
+    this.lobbyPv?.stop(); this.friendPv.forEach((p) => p?.stop());
   }
 
   showMenu() {
@@ -474,8 +505,8 @@ export class Hud {
     this.e.specbar.classList.add('hidden');
     if (!this.lobbyPv) this.lobbyPv = new Preview(this.menu.querySelector('.lb-pv') as HTMLCanvasElement, true);
     this.renderProfile();
-    this.renderMode();
-    this.lobbyPv.start();
+    this.renderParty();
+    this.lobbyPv.start(); this.friendPv.forEach((p) => p?.start());
     this.sfx.menuMusic(true);
   }
 
@@ -483,11 +514,64 @@ export class Hud {
   refreshLook() { this.renderProfile(); this.lockerUi.refresh(); }
 
   get playerColor() { return skinColor(this.profile); }
-  get playerLook() { return { char: this.profile.char, chute: this.profile.chute, outfit: this.profile.outfit, design: { ...this.profile.chuteDesign }, wrap: this.profile.wrap as WrapId, ...hairLook(this.profile) }; }
+  get playerLook() { return { char: this.profile.char, chute: this.profile.chute, outfit: this.profile.outfit, design: { ...this.profile.chuteDesign }, wrap: this.profile.wrap as WrapId, ...hairLook(this.profile), trail: this.profile.trail ?? 'none' }; }
+
+  private openScreen(which: 'pass' | 'profile') {
+    this.menu.classList.add('hidden');
+    this.lobbyPv?.stop(); this.friendPv.forEach((p) => p?.stop());
+    (which === 'pass' ? this.passUi : this.profileUi).open();
+  }
+
+  private closeScreen() {
+    this.passUi.close();
+    this.profileUi.close();
+    this.menu.classList.remove('hidden');
+    this.renderProfile();
+    this.lobbyPv?.start(); this.friendPv.forEach((p) => p?.start());
+  }
+
+  /** Bot-Freund in die Gruppe holen (eigenes Aussehen, fester Name für diese Sitzung) */
+  private addFriend() {
+    if (this.party.length >= 3) return;
+    const used = new Set(this.party.map((p) => p.name));
+    const name = botNames(20).find((n) => !used.has(n)) ?? 'Freund';
+    const cr = Math.random();
+    const outfits: Fighter['look']['outfit'][] = ['none', 'none', 'office', 'jogger', 'astronaut'];
+    this.party.push({ name, color: BODY_COLORS[Math.floor(Math.random() * BODY_COLORS.length)], look: { char: cr < 0.5 ? 'man' : 'woman', chute: Math.random() < 0.5 ? 'round' : 'wing', outfit: outfits[Math.floor(Math.random() * outfits.length)] } });
+    this.renderParty();
+  }
+
+  /** Gruppe anzeigen; mit Freunden sind nur passende Modi wählbar (2 = Duo, 3–4 = Squad) */
+  private renderParty() {
+    this.menu.querySelectorAll<HTMLElement>('.lb-slot').forEach((b) => {
+      const f = this.party[Number(b.dataset.slot)];
+      const i = Number(b.dataset.slot);
+      const had = b.classList.contains('filled') && b.dataset.who === f?.name;
+      if (had) return;
+      this.friendPv[i]?.dispose();
+      this.friendPv[i] = null;
+      b.classList.toggle('filled', !!f);
+      b.dataset.who = f?.name ?? '';
+      // Freund steht in 3D auf seinem eigenen Podest neben dir (etwas weiter hinten)
+      b.innerHTML = f ? `<canvas class="lb-fpv" aria-label="Mitspieler"></canvas><span class="lb-fn"></span><span class="lb-rm" title="Entfernen">×</span>` : '<b>+</b><small>Einladen</small>';
+      if (f) {
+        b.querySelector('.lb-fn')!.textContent = f.name;
+        const pv = new Preview(b.querySelector('.lb-fpv') as HTMLCanvasElement, true);
+        pv.set(f.look.char, f.color, f.look.chute, false, f.look.outfit ?? 'none');
+        pv.start();
+        this.friendPv[i] = pv;
+      }
+    });
+    const n = this.party.length;
+    const allowed: Settings['mode'][] = n === 0 ? ['solo', 'duo', 'squad'] : n === 1 ? ['duo'] : ['squad'];
+    if (!allowed.includes(this.settings.mode)) { this.settings.mode = allowed[0]; saveSettings(this.settings); }
+    this.menu.querySelectorAll<HTMLButtonElement>('.modeseg button').forEach((b) => { b.disabled = !allowed.includes(b.dataset.mode as Settings['mode']); });
+    this.renderMode();
+  }
 
   private openLocker() {
     this.menu.classList.add('hidden');
-    this.lobbyPv?.stop();
+    this.lobbyPv?.stop(); this.friendPv.forEach((p) => p?.stop());
     this.lockerUi.open();
   }
 
@@ -495,7 +579,7 @@ export class Hud {
     this.lockerUi.close();
     this.menu.classList.remove('hidden');
     this.renderProfile();
-    this.lobbyPv?.start();
+    this.lobbyPv?.start(); this.friendPv.forEach((p) => p?.start());
   }
 
   private renderMode() {
@@ -516,8 +600,33 @@ export class Hud {
     const cd = pr.chuteDesign;
     this.lobbyPv?.set(pr.char, skinColor(pr), pr.chute, false, pr.outfit, cd, hairLook(pr));
     (this.menu.querySelector('.lb-av') as HTMLImageElement).src = portrait(pr.char, skinColor(pr), 3, pr.outfit ?? 'none', hairLook(pr));
+    // Profilkarte mit Banner und Rahmen
+    const ban = BANNERS.find((b) => b.id === pr.banner) ?? BANNERS[0], fr = FRAMES.find((f) => f.id === pr.frame) ?? FRAMES[0];
+    (this.menu.querySelector('.lb-prof') as HTMLElement).style.background = ban.css;
+    (this.menu.querySelector('.lb-av') as HTMLElement).style.border = fr.css;
+    // Pass-Fortschritt
+    const pi = passInfo(pr);
+    this.menu.querySelector('.lp-tier')!.textContent = `Stufe ${pi.tier}/${PASS_TIERS}`;
+    (this.menu.querySelector('.lp-bar i') as HTMLElement).style.width = `${(pi.into / pi.need) * 100}%`;
+    this.menu.querySelector('.lp-txt')!.textContent = pi.ready ? `${pi.ready} ${pi.ready === 1 ? 'Box' : 'Boxen'} bereit zum Öffnen` : `${pi.into} / ${pi.need} XP bis zur nächsten Box`;
+    this.menu.querySelector('.lb-pass')!.classList.toggle('glow', pi.ready > 0);
+    const badge = this.menu.querySelector('.nv-badge') as HTMLElement;
+    badge.textContent = String(pi.ready);
+    badge.classList.toggle('hidden', !pi.ready);
+    this.menu.querySelectorAll<HTMLElement>('.dl-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.dt === this.dailyTab));
     const tl = this.menu.querySelector('.tasks')!;
     tl.innerHTML = '';
+    if (this.dailyTab === 'week') {
+      for (const t of pr.weekly.tasks) {
+        const row = document.createElement('div');
+        row.className = 'task' + (t.done ? ' done' : '');
+        const shown = t.kind === 'survive' ? `${Math.floor(t.progress / 60)}/${Math.round(t.target / 60)} min` : `${t.progress}/${t.target}`;
+        row.innerHTML = `<span></span><b>${t.done ? 'Erledigt' : shown}</b>`;
+        row.querySelector('span')!.textContent = weeklyText(t);
+        tl.append(row);
+      }
+      return;
+    }
     for (const t of pr.daily.tasks) {
       const row = document.createElement('div');
       row.className = 'task' + (t.done ? ' done' : '');
@@ -539,7 +648,7 @@ export class Hud {
     this.hideWin();
     this.game = game;
     this.wIconKey = '';
-    this.lobbyPv?.stop();
+    this.lobbyPv?.stop(); this.friendPv.forEach((p) => p?.stop());
     this.paused = false;
     this.menu.classList.add('hidden');
     this.over.classList.add('hidden');
@@ -738,6 +847,7 @@ export class Hud {
           this.reward = awardRound(this.profile, {
             place: rs.place, kills: rs.kills, win: rs.win, seconds: Math.max(0, (rs.time - PLANE_TIME) / 1000),
             chests: game.stats.chests, airdrops: game.stats.airdrops, shields: game.stats.shields,
+            damage: game.stats.damage, weaponKills: game.stats.weaponKills, pistolWin: rs.win && game.player.weapon.id === 'pistol',
           });
           if (!this.profile.tutorialDone) { this.profile.tutorialDone = true; saveProfile(this.profile); }
           setTimeout(() => this.showOver(rs), rs.win ? 900 : 2600);
@@ -845,7 +955,7 @@ export class Hud {
     const mates = solo ? [] : g.teammates(g.player);
     const team = [...mates.slice(0, Math.ceil(mates.length / 2)), g.player, ...mates.slice(Math.ceil(mates.length / 2))];
     const chars = team.map((f) => ({
-      kind: f.look.char, color: f.color, outfit: f.look.outfit ?? 'none', seed: f.id * 7 + 3, name: f.isPlayer ? 'Du' : f.name, hair: f.look.hair, hairColor: f.look.hairColor,
+      kind: f.look.char, color: f.color, outfit: f.look.outfit ?? 'none', seed: f.id * 7 + 3, name: f.isPlayer ? 'Du' : f.name, hair: f.look.hair, hairColor: f.look.hairColor, accessory: f.look.accessory,
       emote: (f.isPlayer ? this.profile.emote : basic[(f.id * 7) % basic.length]) as EmoteId,
     }));
     if (!this.victory) this.victory = new Victory(this.winEl.querySelector('.win-cv') as HTMLCanvasElement);
@@ -859,7 +969,7 @@ export class Hud {
     this.winEl.querySelector('.win-stats')!.innerHTML =
       `<span>Abschüsse <b>${r.kills}</b></span><span>Überlebt <b>${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</b></span><span>Schaden <b>${Math.round(g.stats.damage).toLocaleString('de-DE')}</b></span>` +
       (rw ? `<span><b>+${rw.xp} XP</b></span>` : '');
-    this.winEl.querySelector('.win-reward')!.textContent = rw && rw.levelAfter > rw.levelBefore ? `Level ${rw.levelAfter} erreicht!` : '';
+    this.winEl.querySelector('.win-reward')!.textContent = [rw && rw.levelAfter > rw.levelBefore ? `Level ${rw.levelAfter} erreicht!` : '', rw && rw.tierAfter > rw.tierBefore ? `Pass-Stufe ${rw.tierAfter}: neue Box!` : ''].filter(Boolean).join('  •  ');
     this.sfx.victory();
     this.startConfetti();
   }
@@ -915,6 +1025,7 @@ export class Hud {
       box.append(head);
       for (const l of rw.lines) { const d = document.createElement('div'); d.textContent = l; box.append(d); }
       for (const t of rw.tasksDone) { const d = document.createElement('div'); d.className = 'rw-task'; d.textContent = `Aufgabe erledigt: ${t}`; box.append(d); }
+      if (rw.tierAfter > rw.tierBefore) { const d = document.createElement('div'); d.className = 'rw-pass'; d.textContent = `Saison-Pass Stufe ${rw.tierAfter} erreicht! ${rw.tierAfter - rw.tierBefore === 1 ? 'Eine neue Box wartet' : `${rw.tierAfter - rw.tierBefore} neue Boxen warten`}`; box.append(d); }
     }
     this.over.querySelector('.watch')!.classList.toggle('hidden', r.win || this.game.aliveCount() < 1);
     const big = this.over.querySelector('.big') as HTMLElement;

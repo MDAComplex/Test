@@ -1,3 +1,4 @@
+import type { Accessory } from '../render/outfits';
 import * as THREE from 'three';
 import { buildCharacter, buildChute, makeToon, animateRig, CharKind, ChuteKind, Outfit, HairStyle } from '../render/character';
 import { animateEmote, EmoteId } from '../render/emotes';
@@ -36,8 +37,8 @@ function snap(obj: THREE.Object3D, cam: THREE.Camera, key: string, keep: boolean
 }
 
 /** ganze Figur von schräg vorne, optional in einer Emote-Pose */
-export function fullBody(kind: CharKind, color: number, outfit: Outfit = 'none', emote: EmoteId | null = null, hl: { hair?: HairStyle; hairColor?: number } = {}): string {
-  const key = ['body', kind, color, outfit, emote, hl.hair, hl.hairColor].join('|');
+export function fullBody(kind: CharKind, color: number, outfit: Outfit = 'none', emote: EmoteId | null = null, hl: { hair?: HairStyle; hairColor?: number; accessory?: Accessory } = {}): string {
+  const key = ['body', kind, color, outfit, emote, hl.hair, hl.hairColor, hl.accessory].join('|');
   const hit = cache.get(key);
   if (hit) return hit;
   try {

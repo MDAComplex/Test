@@ -27,9 +27,10 @@ export interface Rig {
 export type CharKind = 'man' | 'woman' | PlushKind;
 
 /** Schalter für die lebendigeren Animationen (Einstellungen: „Lebendig“ / „Klassisch“) */
+import { ExtraOutfit, Accessory, OUTFIT_SPECS, isExtraOutfit, decorateHead, decorateTorso, decorateLeg, decorateArm, decorateAccessory, DecoCtx } from './outfits';
 export const ANIM = { lively: true };
 /** Outfit über der Grundfigur: 'none' = normale Kleidung in der gewählten Farbe */
-export type Outfit = 'none' | 'astronaut' | 'skeleton' | 'office' | 'jogger';
+export type Outfit = 'none' | 'astronaut' | 'skeleton' | 'office' | 'jogger' | ExtraOutfit;
 export const OUTFITS: { id: Outfit; name: string }[] = [
   { id: 'none', name: 'Normal' },
   { id: 'astronaut', name: 'Astronaut' },
@@ -252,6 +253,7 @@ export function buildCharacter(opts: {
   /** Frisur und Haarfarbe (sonst Standard bzw. zufällig je seed) */
   hair?: HairStyle;
   hairColor?: number;
+  accessory?: Accessory;
 }): Rig {
   const { toon } = opts;
   let kind = opts.kind;
@@ -270,22 +272,23 @@ export function buildCharacter(opts: {
   const SUIT = 0xebe6e1, GLOVE = 0x2f2f36, BLACK = 0x17171b, BONE = 0xf4f2ee, ORANGE = 0xff7a1a;
   const skin = toon(office ? 0xecb48a : jog ? 0xf0c08e : skinTone);
   const hair = toon(office ? 0x3d2a22 : jog ? 0xe3b878 : opts.hairColor ?? hairTone);
-  const shirtColor = astro ? SUIT : skel ? BLACK : office ? 0xf1eef3 : jog ? NAVY : opts.shirt;
+  const xo = isExtraOutfit(outfit) ? outfit : null, xs = xo ? OUTFIT_SPECS[xo] : null, xc = xs?.colors;
+  const shirtColor = xc ? xc.shirt : astro ? SUIT : skel ? BLACK : office ? 0xf1eef3 : jog ? NAVY : opts.shirt;
   const shirtMat = new THREE.MeshToonMaterial({ color: shirtColor, gradientMap: opts.gradient });
   const shirtDark = new THREE.MeshToonMaterial({
-    color: astro ? 0xcfc9c3 : skel ? BLACK : office ? 0xdedae3 : jog ? 0xeeeaf0 : new THREE.Color(opts.shirt).multiplyScalar(0.7),
+    color: xc ? xc.shirtDark : astro ? 0xcfc9c3 : skel ? BLACK : office ? 0xdedae3 : jog ? 0xeeeaf0 : new THREE.Color(opts.shirt).multiplyScalar(0.7),
     gradientMap: opts.gradient,
   });
-  const pants = toon(astro ? SUIT : skel ? BLACK : office ? 0x2c2633 : jog ? NAVY : kind === 'man' ? 0x3d5480 : 0x2e2f3b);
-  const shoe = toon(astro ? GLOVE : skel ? BLACK : office ? 0x1d1b22 : jog ? 0x8c8f99 : 0xf1f1f1);
-  const sole = toon(skel || jog ? BONE : office ? 0x111114 : 0x2a2a30);
+  const pants = toon(xc ? xc.pants : astro ? SUIT : skel ? BLACK : office ? 0x2c2633 : jog ? NAVY : kind === 'man' ? 0x3d5480 : 0x2e2f3b);
+  const shoe = toon(xc ? xc.shoe : astro ? GLOVE : skel ? BLACK : office ? 0x1d1b22 : jog ? 0x8c8f99 : 0xf1f1f1);
+  const sole = toon(xc ? xc.sole : skel || jog ? BONE : office ? 0x111114 : 0x2a2a30);
   const dark = toon(0x1c1c22);
   const white = toon(0xffffff);
-  const belt = toon(astro ? GLOVE : skel ? BLACK : office ? 0x1b1a1f : jog ? NAVY : 0x4a3626);
+  const belt = toon(xc ? xc.belt : astro ? GLOVE : skel ? BLACK : office ? 0x1b1a1f : jog ? NAVY : 0x4a3626);
   /** Unterarm, Hände, Hals: beim Astronauten Anzug/Handschuhe, beim Skelett schwarz */
-  const forearm = astro ? toon(SUIT) : skel ? toon(BLACK) : skin;
-  const handMat = astro ? toon(GLOVE) : skel ? toon(BLACK) : skin;
-  const neckMat = astro ? toon(GLOVE) : skel ? toon(BLACK) : skin;
+  const forearm = xc?.forearm !== undefined ? toon(xc.forearm) : astro ? toon(SUIT) : skel ? toon(BLACK) : skin;
+  const handMat = xc?.hand !== undefined ? toon(xc.hand) : astro ? toon(GLOVE) : skel ? toon(BLACK) : skin;
+  const neckMat = xc?.neck !== undefined ? toon(xc.neck) : astro ? toon(GLOVE) : skel ? toon(BLACK) : skin;
   const bone = toon(BONE), orange = toon(ORANGE), glove = toon(GLOVE), grey = toon(0x55555e);
 
   const body = new THREE.Group();
@@ -298,6 +301,7 @@ export function buildCharacter(opts: {
     return m;
   };
   const man = kind === 'man';
+  const deco: DecoCtx = { mk, G, toon, man, skin };
   const shoulderW = man ? 0.38 : 0.34;
 
   // Beine: Hüfte -> Knie -> Fuß
@@ -334,6 +338,7 @@ export function buildCharacter(opts: {
       mk(knee, G.box, bone, 0.115, -0.19, 0, 0.035, 0.26, 0.05); // Schienbein
       mk(knee, G.box, bone, 0.2, -0.42, 0, 0.07, 0.08, 0.15); // Zehenkappe
     }
+    if (xo) decorateLeg(xo, deco, hip, knee);
     return { hip, knee };
   });
   // Becken
@@ -393,6 +398,7 @@ export function buildCharacter(opts: {
     mk(torso, G.box, toon(0xb9bcc2), 0.255, 0.02, 0, 0.03, 0.07, 0.1);
   }
 
+  if (xo) decorateTorso(xo, deco, torso);
   // Kopf: dreht sich vor dem Körper in die neue Richtung
   const head = new THREE.Group();
   head.position.y = 1.08;
@@ -417,6 +423,8 @@ export function buildCharacter(opts: {
     mk(head, G.box, toon(BLACK), 0.37, -0.06, 0, 0.03, 0.05, 0.04);
     for (const ez of [0.05, -0.05]) mk(head, G.box, toon(BLACK), 0.32, -0.19, ez, 0.03, 0.08, 0.015);
     for (const [x, y] of [[-0.32, 0.13], [-0.345, 0], [-0.31, -0.14]]) mk(head, G.box, bone, x, y, 0, 0.04, 0.09, 0.1);
+  } else if (xs?.hideFace) {
+    // Kostüm-Kopf (Ritterhelm, Pinguin, Roboter) wird unten gebaut
   } else {
     // weicher, breiter Kopf; Gesicht im Comic-Stil: ovale Augen, kräftige Brauen
     mk(head, G.sphere, skin, 0, 0, 0, 0.34, 0.35, 0.35);
@@ -429,7 +437,9 @@ export function buildCharacter(opts: {
     mk(head, G.box, toon(0x9a5a4a), 0.325, -0.13, 0, 0.02, 0.018, 0.05);
   }
   // Haare
-  if (astro || skel) {
+  if (xs?.hideHair) {
+    // Kostüm ersetzt die Haare
+  } else if (astro || skel) {
     // Helm bzw. Totenkopf ersetzen die Haare
   } else if (jog) {
     // blonde, strubbelige Frisur aus weichen Spitzen
@@ -459,6 +469,8 @@ export function buildCharacter(opts: {
     buildHair(head, opts.hair ?? (man ? 'kurz' : 'zopf'), hair, mk);
   }
 
+  if (xo) decorateHead(xo, deco, head);
+  decorateAccessory(opts.accessory ?? 'none', deco, head, torso, !astro && !skel && !xo);
   // Arme: Schulter -> Ellbogen -> Hand; [0] = rechts (+Z)
   // Arm als ein Stück: kurzer Ärmel oben, Haut darunter, weich gebogen am Ellbogen
   const armGeo = limbGeometry(UPPER, LOWER - 0.06, 0.11, 0.09, 0.085, 0.2);
@@ -488,6 +500,7 @@ export function buildCharacter(opts: {
       mk(shoulder, G.ring, shirtMat, 0, -0.2, 0, 0.108, 0.108, 0.108).rotation.x = Math.PI / 2; // hochgekrempelter Ärmel
       if (z < 0) mk(elbow, G.box, toon(0x1b1a1f), 0, -0.24, 0, 0.12, 0.055, 0.12); // Uhr
     }
+    if (xo) decorateArm(xo, deco, shoulder, elbow);
     return { shoulder, elbow };
   });
   // Skelette in der Ruhepose binden

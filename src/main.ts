@@ -29,7 +29,7 @@ function showMenu() {
 function startRound() {
   if (admin.flying) admin.stop();
   renderer.endFly();
-  game = new Game(generateMap(Math.floor(Math.random() * 1e9)), hud.playerColor, hud.settings.mode, hud.playerLook);
+  game = new Game(generateMap(Math.floor(Math.random() * 1e9)), hud.playerColor, hud.settings.mode, hud.playerLook, hud.party);
   // Tageszeit zufällig: Mittag, Abendrot oder Morgen
   renderer.build(game, Math.floor(Math.random() * 3));
   fps.samples = [];

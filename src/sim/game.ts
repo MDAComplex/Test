@@ -6,7 +6,8 @@ import { recordResult } from '../storage';
 import { Nav } from './nav';
 import type { ChuteDesign } from '../chute';
 import type { WrapId } from '../wraps';
-import type { HairStyle } from '../render/character';
+import type { HairStyle, Outfit } from '../render/character';
+import type { Accessory } from '../render/outfits';
 
 /** Bots tragen ab und zu ein Outfit, damit man die neuen Skins im Spiel sieht */
 const BOT_OUTFIT = () => {
@@ -180,7 +181,7 @@ export class Fighter {
   /** zuletzt selbst getroffener Gegner */
   foe: Fighter | null = null; foeAt = -99999;
   /** Aussehen: Figur und Fallschirm */
-  look: { char: 'man' | 'woman' | 'jackal' | 'luchador'; chute: 'round' | 'wing'; outfit?: 'none' | 'astronaut' | 'skeleton' | 'office' | 'jogger'; design?: ChuteDesign; wrap?: WrapId; hair?: HairStyle; hairColor?: number } = { char: 'man', chute: 'round', outfit: 'none' };
+  look: { char: 'man' | 'woman' | 'jackal' | 'luchador'; chute: 'round' | 'wing'; outfit?: Outfit; design?: ChuteDesign; wrap?: WrapId; hair?: HairStyle; hairColor?: number; accessory?: Accessory; trail?: string } = { char: 'man', chute: 'round', outfit: 'none' };
   vx = 0;
   vy = 0;
   aiming = false;
@@ -319,7 +320,7 @@ export class Game {
   result: GameResult | null = null;
   input = { mx: 0, my: 0, aim: null as number | null, firing: false, autoWeapon: false, fpp: false, jump: false, heal: false, reload: false, pickup: false, swap: false };
   /** Zähler für Aufgaben und Erfahrungspunkte */
-  stats = { chests: 0, airdrops: 0, shields: 0, heals: 0, damage: 0 };
+  stats = { chests: 0, airdrops: 0, shields: 0, heals: 0, damage: 0, weaponKills: {} as Record<string, number> };
   /** Kamera folgt nach dem Tod diesem Kämpfer */
   spectate: Fighter | null = null;
   nearbyWeapon: Loot | null = null;
@@ -336,7 +337,7 @@ export class Game {
   /** gemeinsame Ausweich-Landeplätze der Mitspieler (pro Gruppe) */
   private mateNear: { from: { x: number; y: number }; spots: Record<number, { x: number; y: number }> } | null = null;
   mode: Mode;
-  constructor(map: MapData, playerColor = PLAYER_COLOR, mode: Mode = 'solo', look?: Fighter['look']) {
+  constructor(map: MapData, playerColor = PLAYER_COLOR, mode: Mode = 'solo', look?: Fighter['look'], party: { name: string; color: number; look: Fighter['look'] }[] = []) {
     this.mode = mode;
     this.map = map;
     this.houses = map.houses;
@@ -357,7 +358,7 @@ export class Game {
       const f = this.addFighter(names[i], false, BODY_COLORS[i % BODY_COLORS.length]);
       f.team = Math.floor((i + 1) / size);
       const cr = Math.random();
-      f.look = { char: cr < 0.06 ? 'jackal' : cr < 0.12 ? 'luchador' : cr < 0.56 ? 'man' : 'woman', chute: Math.random() < 0.5 ? 'round' : 'wing', outfit: BOT_OUTFIT() };
+      f.look = { char: cr < 0.06 ? 'jackal' : cr < 0.12 ? 'luchador' : cr < 0.56 ? 'man' : 'woman', chute: Math.random() < 0.5 ? 'round' : 'wing', outfit: BOT_OUTFIT(), trail: Math.random() < 0.25 ? ['weiss', 'rot', 'blau', 'gruen', 'pink'][Math.floor(Math.random() * 5)] : 'none' };
       f.strafe = Math.random() < 0.5 ? 1 : -1;
       const st = Math.random();
       f.style = st < 0.3 ? 'aggro' : st < 0.6 ? 'careful' : 'normal';
@@ -372,6 +373,12 @@ export class Game {
       f.skill = sk < 0.3 ? 0.65 : sk < 0.85 ? 1 : 1.35;
       f.leader = this.fighters.find((x) => x.team === f.team && x !== f) ?? null;
     }
+    // eingeladene Freunde werden die Mitspieler des Spielers (Name, Farbe, Aussehen)
+    if (mode !== 'solo') this.fighters.filter((f) => !f.isPlayer && f.team === this.player.team).forEach((m, i) => {
+      const fr = party[i];
+      if (!fr) return;
+      m.name = fr.name; m.color = fr.color; m.look = { ...fr.look };
+    });
     this.planTeamDrops();
     for (const f of this.fighters) { f.x = WORLD / 2; f.y = WORLD / 2; }
 
@@ -1289,6 +1296,7 @@ export class Game {
     const self = attacker === f;
     f.killedBy = attacker;
     if (attacker && !self) attacker.kills++;
+    if (attacker === this.player && !self) this.stats.weaponKills[weapon] = (this.stats.weaponKills[weapon] ?? 0) + 1;
     const drops: LootKind[] = [];
     if (f.weapon.id !== 'fists') drops.push(wKind(f.weapon.id, f.weapon.tier));
     // die ganze Munition fällt heraus, je Sorte ein Stapel

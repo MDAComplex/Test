@@ -5,12 +5,15 @@ import { WRAPS, WrapId } from '../wraps';
 import { TIER_COLORS } from '../weapons';
 import { Preview } from './preview';
 import { fullBody, chuteThumb } from './thumbs';
-import { gunIcon } from './portrait';
-import type { CharKind, Outfit } from '../render/character';
+import { gunIcon, portrait } from './portrait';
+import { HAIR_STYLES, HAIR_PALETTE, type CharKind, type Outfit } from '../render/character';
+import { EXTRA_OUTFITS, ACCESSORIES } from '../render/outfits';
+import { BANNERS, FRAMES, TRAILS, owns, PASS_REWARDS, itemKey, ItemType } from '../pass';
 
-type Tab = 'char' | 'outfit' | 'color' | 'chute' | 'emote' | 'wrap';
-interface Card { id: string; name: string; img: string; rarity: number; level: number; on: boolean; pick: () => void; swatch?: string; section?: string }
+type Tab = 'char' | 'hair' | 'acc' | 'color' | 'chute' | 'trail' | 'emote' | 'wrap' | 'banner';
+interface Card { id: string; name: string; img: string; rarity: number; level: number; on: boolean; pick: () => void; swatch?: string; section?: string; locked?: string; css?: string }
 
+const portraitFor = (pr: Profile) => portrait(pr.char, (SKINS.find((s) => s.id === pr.skin) ?? SKINS[0]).color, 3, pr.outfit ?? 'none', hairLook(pr));
 const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
 const CHARS: { id: CharKind; name: string; rarity: number; level: number }[] = [
   { id: 'man', name: 'Max', rarity: 1, level: 1 }, { id: 'woman', name: 'Mia', rarity: 1, level: 1 },
@@ -22,9 +25,12 @@ const OUTFITS: { id: Outfit; name: string; rarity: number; level: number }[] = [
   { id: 'skeleton', name: 'Skelett', rarity: 5, level: 1 },
 ];
 const TABS: { id: Tab; name: string; icon: string }[] = [
-  { id: 'char', name: 'Figur', icon: '<circle cx="12" cy="7" r="4.2"/><path d="M3.5 21c0-4.8 3.8-8 8.5-8s8.5 3.2 8.5 8z"/>' },
-  { id: 'outfit', name: 'Outfit', icon: '<path d="M8 3l4 2 4-2 5 4-3 4-2-1v11H8V10l-2 1-3-4z"/>' },
+  { id: 'char', name: 'Skins', icon: '<circle cx="12" cy="7" r="4.2"/><path d="M3.5 21c0-4.8 3.8-8 8.5-8s8.5 3.2 8.5 8z"/>' },
+  { id: 'hair', name: 'Frisur', icon: '<path d="M12 3c-5 0-8 3.5-8 8 0 2 .6 3.6 1.5 5l1.5-3c0-3 2-5.5 5-6 1.5 2 4 3 6 3l1 6c.9-1.4 1-3 1-5 0-4.5-3-8-8-8z"/>' },
+  { id: 'acc', name: 'Accessoire', icon: '<path d="M3 13a9 4 0 0 1 18 0zM7 12V9a5 5 0 0 1 10 0v3"/>' },
   { id: 'color', name: 'Farbe', icon: '<path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-1.8 0-1.2-1-1.5-1-2.6 0-1 .8-1.6 1.8-1.6H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3zM7 12a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/>' },
+  { id: 'trail', name: 'Rauchspur', icon: '<path d="M6 20c3 0 3-3 6-3s3 3 6 3M8 14c2 0 2-2 4-2s2 2 4 2M12 4v6"/>' },
+  { id: 'banner', name: 'Banner', icon: '<path d="M4 4h16v12l-8 4-8-4z"/>' },
   { id: 'chute', name: 'Fallschirm', icon: '<path d="M12 3C6.5 3 2.5 6.6 2 11h20c-.5-4.4-4.5-8-10-8zM3 12l8 8h2l8-8h-2l-7 6-7-6z"/>' },
   { id: 'emote', name: 'Emote', icon: '<circle cx="12" cy="5" r="2.6"/><path d="M4 8l3-1 3 3h4l3-3 3 1-4 4v3l2 6h-2.5L13 17h-2l-1.5 4H7l2-6v-3z"/>' },
   { id: 'wrap', name: 'Lackierung', icon: '<path d="M3 13h11l2-3h5v3l-2 1v2h-4l-1 3h-3l1-3H3z"/>' },
@@ -72,6 +78,12 @@ export class Locker {
   refresh() { if (!this.el.classList.contains('hidden')) this.render(); }
 
   private get level() { return levelInfo(this.profile.xp).level; }
+  /** Pass-Sachen: gesperrt bis zur passenden Stufe (Text auf der Karte) */
+  private passLock(type: ItemType, id: string) {
+    if (owns(this.profile, type, id)) return undefined;
+    const t = PASS_REWARDS.indexOf(itemKey(type, id));
+    return t >= 0 ? `Pass Stufe ${t + 1}` : 'Saison-Pass';
+  }
   private color() { return (SKINS.find((s) => s.id === this.profile.skin) ?? SKINS[0]).color; }
 
   private save() { saveProfile(this.profile); this.render(); }
@@ -88,21 +100,52 @@ export class Locker {
     let title = '';
     let sel = { name: '', rarity: 1 };
     switch (this.tab) {
-      case 'char':
-        title = 'Figur';
-        cards = CHARS.map((c) => ({ id: c.id, name: c.name, img: fullBody(c.id, col, plush || c.id === 'jackal' || c.id === 'luchador' ? 'none' : pr.outfit, null, hairLook({ ...pr, char: c.id as Profile['char'] })), rarity: c.rarity, level: c.level, on: pr.char === c.id, pick: () => { pr.char = c.id as Profile['char']; this.save(); } }));
-        break;
-      case 'outfit': {
-        title = 'Outfit';
+      case 'char': {
+        // Skins: Basis (Max oder Mia, in deiner Farbe) und Kostüme (klassisch, Saison-Pass, Plüsch)
+        title = 'Skins';
         const base: CharKind = plush ? 'man' : pr.char;
-        if (plush) extra.innerHTML = '<div class="lk-note">Outfits gibt es für Max und Mia. Der Schakal und der Luchador haben ihr eigenes Kostüm.</div>';
-        cards = OUTFITS.map((o) => ({ id: o.id, name: o.name, img: fullBody(base, col, o.id, null, hairLook({ ...pr, char: base as Profile['char'] })), rarity: o.rarity, level: o.level, on: pr.outfit === o.id, pick: () => { pr.outfit = o.id; if (plush) pr.char = 'man'; this.save(); } }));
+        const bodyImg = (o: Outfit) => fullBody(base, col, o, null, hairLook({ ...pr, char: base as Profile['char'] }));
+        cards = [
+          ...CHARS.filter((c) => c.id === 'man' || c.id === 'woman').map((c) => ({ id: c.id, name: c.name, img: fullBody(c.id, col, 'none', null, hairLook({ ...pr, char: c.id as Profile['char'] })), rarity: 1, level: 1, on: pr.char === c.id && pr.outfit === 'none', pick: () => { pr.char = c.id as Profile['char']; pr.outfit = 'none'; this.save(); }, section: 'Basis' })),
+          ...OUTFITS.filter((o) => o.id !== 'none').map((o) => ({ id: o.id, name: o.name, img: bodyImg(o.id), rarity: o.rarity, level: o.level, on: !plush && pr.outfit === o.id, pick: () => { pr.outfit = o.id; if (plush) pr.char = 'man'; this.save(); }, section: 'Kostüme' })),
+          ...CHARS.filter((c) => c.id === 'jackal' || c.id === 'luchador').map((c) => ({ id: c.id, name: c.name, img: fullBody(c.id, col, 'none'), rarity: c.rarity, level: c.level, on: pr.char === c.id, pick: () => { pr.char = c.id as Profile['char']; this.save(); }, section: 'Kostüme' })),
+          ...EXTRA_OUTFITS.map((o) => ({ id: o.id, name: o.name, img: bodyImg(o.id), rarity: o.rarity, level: 1, on: !plush && pr.outfit === o.id, pick: () => { pr.outfit = o.id; if (plush) pr.char = 'man'; this.save(); }, section: 'Saison-Pass', locked: this.passLock('outfit', o.id) })),
+        ];
+        extra.innerHTML = '<div class="lk-note">Kostüme ziehst du über deinen Basis-Skin an (Max oder Mia).</div>';
         break;
       }
+      case 'hair': {
+        title = 'Frisur';
+        if (plush) extra.innerHTML = '<div class="lk-note">Frisuren gibt es für Max und Mia.</div>';
+        const who: CharKind = plush ? 'man' : pr.char;
+        const styles = HAIR_STYLES.filter((h) => h.for === who);
+        extra.innerHTML += `<div class="lk-row"><span>Haarfarbe</span><div class="lk-sw hc">${HAIR_PALETTE.map((h) => `<button style="--c:${hex(h.color)}" data-h="${h.id}" class="${(pr.hairColor ?? 'schwarz') === h.id ? 'on' : ''} ${owns(pr, 'hcol', h.id) ? '' : 'lk-swlock'}" title="${h.name}${owns(pr, 'hcol', h.id) ? '' : ' (Saison-Pass)'}" aria-label="${h.name}"></button>`).join('')}</div></div>`;
+        extra.querySelectorAll<HTMLButtonElement>('.hc button').forEach((b) => b.addEventListener('click', () => { if (!owns(pr, 'hcol', b.dataset.h!)) return; pr.hairColor = b.dataset.h!; this.onPick?.(); this.save(); }));
+        cards = styles.map((h) => ({ id: h.id, name: h.name, img: fullBody(who, col, plush ? 'none' : pr.outfit, null, { ...hairLook(pr), hair: h.id }), rarity: owns(pr, 'hair', h.id) && !PASS_REWARDS.includes(itemKey('hair', h.id)) ? 1 : 3, level: 1, on: hairLook({ ...pr, char: who as Profile['char'] }).hair === h.id, pick: () => { pr.hair = h.id; if (plush) pr.char = 'man'; this.save(); }, locked: this.passLock('hair', h.id) }));
+        break;
+      }
+      case 'acc':
+        title = 'Accessoire';
+        extra.innerHTML = '<div class="lk-note">Kappe, Brille und Kopfhörer sieht man nur ohne Kostüm-Kopf (Hut, Helm). Der Rucksack passt immer.</div>';
+        cards = ACCESSORIES.map((a) => ({ id: a.id, name: a.name, img: fullBody(plush ? 'man' : pr.char, col, 'none', null, { ...hairLook(pr), accessory: a.id }), rarity: a.rarity, level: 1, on: (pr.accessory ?? 'none') === a.id, pick: () => { pr.accessory = a.id; this.save(); }, locked: this.passLock('acc', a.id) }));
+        break;
+      case 'trail':
+        title = 'Rauchspur';
+        extra.innerHTML = '<div class="lk-note">Zieht beim Freifall hinter dir her.</div>';
+        cards = TRAILS.map((t) => ({ id: t.id, name: t.name, img: '', css: t.id === 'none' ? 'repeating-linear-gradient(45deg,#2a3550 0 8px,#24304a 8px 16px)' : `radial-gradient(circle at 50% 30%, ${hex(t.color2 ?? t.color)} 0 12%, transparent 13%), radial-gradient(circle at 42% 52%, ${hex(t.color)} 0 14%, transparent 15%), radial-gradient(circle at 58% 70%, ${hex(t.color2 ?? t.color)} 0 11%, transparent 12%), radial-gradient(circle at 46% 88%, ${hex(t.color)} 0 8%, transparent 9%), #1b2640`, rarity: t.rarity, level: 1, on: (pr.trail ?? 'none') === t.id, pick: () => { pr.trail = t.id; this.save(); }, locked: this.passLock('trail', t.id) }));
+        break;
+      case 'banner':
+        title = 'Banner & Rahmen';
+        cards = [
+          ...BANNERS.map((b) => ({ id: 'b' + b.id, name: b.name, img: '', css: b.css, rarity: b.rarity, level: 1, on: (pr.banner ?? 'standard') === b.id, pick: () => { pr.banner = b.id; this.save(); }, section: 'Banner', locked: this.passLock('banner', b.id) })),
+          ...FRAMES.map((f) => ({ id: 'f' + f.id, name: f.name, img: portraitFor(pr), css: `#1b2640`, frame: f.css, rarity: f.rarity, level: 1, on: (pr.frame ?? 'standard') === f.id, pick: () => { pr.frame = f.id; this.save(); }, section: 'Rahmen', locked: this.passLock('frame', f.id) })),
+        ];
+        break;
       case 'color':
         title = 'Farbe';
         if (plush) extra.innerHTML = '<div class="lk-note">Die Farbe gilt für Max und Mia (Plüsch-Figuren behalten ihre Farben).</div>';
-        cards = SKINS.map((s) => ({ id: s.id, name: s.name, img: fullBody(plush ? 'man' : pr.char, s.color, plush ? 'none' : pr.outfit, null, hairLook(plush ? { ...pr, char: 'man' } : pr)), rarity: s.level >= 12 ? 4 : s.level >= 5 ? 3 : s.level >= 2 ? 2 : 1, level: s.level, on: pr.skin === s.id, pick: () => { pr.skin = s.id; this.save(); }, swatch: hex(s.color) }));
+        else if (pr.outfit !== 'none') extra.innerHTML = '<div class="lk-note">Die Farbe sieht man an der Freizeit-Kleidung. Dein Outfit hat eigene Farben.</div>';
+        cards = SKINS.map((s) => ({ id: s.id, name: s.name, img: fullBody(plush ? 'man' : pr.char, s.color, 'none', null, hairLook(plush ? { ...pr, char: 'man' } : pr)), rarity: s.level >= 12 ? 4 : s.level >= 5 ? 3 : s.level >= 2 ? 2 : 1, level: s.level, on: pr.skin === s.id, pick: () => { pr.skin = s.id; this.save(); }, swatch: hex(s.color) }));
         break;
       case 'chute': {
         title = 'Fallschirm';
@@ -159,13 +202,15 @@ export class Locker {
         h.textContent = sec;
         grid.append(h);
       }
-      const locked = lvl < c.level;
+      const lockText = c.locked ?? (lvl < c.level ? `Level ${c.level}` : '');
+      const locked = !!lockText;
       const b = document.createElement('button');
       b.className = 'lk-card' + (c.on ? ' on' : '') + (locked ? ' locked' : '');
       b.style.setProperty('--rc', hex(TIER_COLORS[c.rarity] ?? 0xbfc5cc));
-      b.innerHTML = `<img alt="" src="${c.img}"><span class="lk-n"></span>${locked ? `<span class="lk-lock"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3h1v11H6V10zm2 0h6V7a3 3 0 0 0-6 0z"/></svg>Level ${c.level}</span>` : ''}${c.on ? '<span class="lk-check">✓</span>' : ''}`;
+      const fr = (c as Card & { frame?: string }).frame;
+      b.innerHTML = `${c.css ? `<span class="lk-bg" style="background:${c.css}"></span>` : ''}${c.img ? `<img alt="" src="${c.img}"${fr ? ` class="lk-fr" style="border:${fr}"` : ''}>` : ''}<span class="lk-n"></span>${locked ? `<span class="lk-lock"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3h1v11H6V10zm2 0h6V7a3 3 0 0 0-6 0z"/></svg>${lockText}</span>` : ''}${c.on ? '<span class="lk-check">✓</span>' : ''}`;
       b.querySelector('.lk-n')!.textContent = c.name;
-      b.title = locked ? `${c.name}: ab Level ${c.level}` : c.name;
+      b.title = locked ? `${c.name}: ${lockText}` : c.name;
       if (!locked) b.addEventListener('click', () => { c.pick(); this.onPick?.(); });
       b.style.animationDelay = `${Math.min(i, 14) * 22}ms`;
       grid.append(b);
@@ -176,7 +221,7 @@ export class Locker {
   private updatePreview() {
     const pr = this.profile;
     const plush = pr.char === 'jackal' || pr.char === 'luchador';
-    this.pv?.set(pr.char, this.color(), pr.chute, this.tab === 'chute', plush ? 'none' : pr.outfit, pr.chuteDesign, {
+    this.pv?.set(pr.char, this.color(), pr.chute, this.tab === 'chute', plush || this.tab === 'color' ? 'none' : pr.outfit, pr.chuteDesign, {
       ...hairLook(pr),
       emote: this.tab === 'emote' ? pr.emote : null,
       gun: this.tab === 'wrap' ? { id: 'rifle', tier: 3, wrap: (pr.wrap ?? 'none') as WrapId } : null,
