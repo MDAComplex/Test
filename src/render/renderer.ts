@@ -186,8 +186,6 @@ export class Renderer {
   private aimMat!: THREE.ShaderMaterial;
   private aimLine!: THREE.Mesh;
   private zoneWall!: THREE.Mesh;
-  private plane!: THREE.Group;
-  private props: THREE.Object3D[] = [];
   private contrailT = 0;
   private playerRing!: THREE.Mesh;
   /** Ich-Perspektive: von außen gesetzt (Blick + aktiv) */
@@ -342,9 +340,6 @@ export class Renderer {
       bushFade: toon(C.bush, { transparent: true, opacity: 0.42, depthWrite: false }),
       flash: new THREE.MeshBasicMaterial({ color: 0xffe27a, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending }),
       line: new THREE.LineBasicMaterial({ color: 0x4a4a4a }),
-      planeBody: toon(0xf5f5f5),
-      planeAccent: toon(0xff7a2e),
-      planeDark: toon(0x3a4150),
       ammo: toon(0xffc23a),
       ammoTip: toon(0xc87a32),
       armor: toon(0x3d8cf0),
@@ -1787,48 +1782,8 @@ export class Renderer {
     this.aimLine.renderOrder = 4;
     world.add(this.aimLine);
 
-    this.buildPlane(world);
-
     this.playerRing = flat(add(this.g.ring, this.m.playerRing, 0, 0.11, 0, 1.15, 1.15, 1));
     this.playerRing.receiveShadow = false;
-  }
-
-  private buildPlane(world: THREE.Group) {
-    const pl = new THREE.Group();
-    const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, sx: number, sy: number, sz: number, parent: THREE.Object3D = pl) => {
-      const m = new THREE.Mesh(geo, mat);
-      m.position.set(x, y, z);
-      m.scale.set(sx, sy, sz);
-      m.castShadow = true;
-      parent.add(m);
-      return m;
-    };
-    add(this.g.capsuleX, this.m.planeBody, 0, 0, 0, 1.15, 1.15, 1.15);
-    add(this.g.box, this.m.planeAccent, 0, -0.1, 1.14, 7.6, 0.4, 0.06);
-    add(this.g.box, this.m.planeAccent, 0, -0.1, -1.14, 7.6, 0.4, 0.06);
-    const cockpit = add(this.g.dome, this.m.glass, 3.3, 0.45, 0, 1.25, 1.2, 0.85);
-    cockpit.rotation.z = -0.3;
-    add(this.g.coneX, this.m.planeAccent, 4.95, 0, 0, 1.0, 0.9, 0.9);
-    add(this.g.box, this.m.planeBody, 0.6, -0.25, 0, 2.6, 0.24, 16);
-    add(this.g.box, this.m.planeAccent, 0.6, -0.24, 7.6, 2.62, 0.26, 1.0);
-    add(this.g.box, this.m.planeAccent, 0.6, -0.24, -7.6, 2.62, 0.26, 1.0);
-    this.props = [];
-    for (const z of [3.7, -3.7]) {
-      add(this.g.cylX, this.m.planeDark, 1.1, -0.55, z, 2.6, 0.58, 0.58);
-      add(this.g.coneX, this.m.metal2, 2.5, -0.55, z, 0.4, 0.3, 0.3);
-      const prop = new THREE.Group();
-      prop.position.set(2.55, -0.55, z);
-      add(this.g.box, this.m.planeDark, 0, 0, 0, 0.06, 3.0, 0.24, prop);
-      add(this.g.box, this.m.planeDark, 0, 0, 0, 0.06, 0.24, 3.0, prop);
-      pl.add(prop);
-      this.props.push(prop);
-    }
-    add(this.g.box, this.m.planeBody, -4.6, 1.4, 0, 1.9, 2.4, 0.18);
-    add(this.g.box, this.m.planeAccent, -4.9, 2.4, 0, 1.3, 0.6, 0.2);
-    add(this.g.box, this.m.planeBody, -4.6, 0.35, 0, 1.4, 0.16, 5.4);
-    pl.scale.setScalar(1.15);
-    world.add(pl);
-    this.plane = pl;
   }
 
   // ---------- Effekte ----------
@@ -2172,7 +2127,6 @@ export class Renderer {
     this.zoneWall.position.set(zc.x * S, 5, zc.y * S);
     this.zoneWall.scale.set(Math.max(0.01, zc.r * S), 1, Math.max(0.01, zc.r * S));
 
-    this.plane.visible = false;
 
     for (const f of this.propAnims) f(this.time, dt);
     // offene Container: Dach weg, wenn der Spieler drin steht
@@ -2721,7 +2675,6 @@ export class Renderer {
     if (this.waterMat) this.waterMat.uniforms.uT.value = this.time;
     if (this.foamMat) this.foamMat.uniforms.uT.value = this.time;
     this.windTime.value = this.time;
-    if (this.plane) this.plane.visible = false;
     if (this.playerRing) this.playerRing.visible = false;
     if (this.aimLine) this.aimLine.visible = false;
     this.renderer.render(this.scene, this.camera);
@@ -2735,7 +2688,7 @@ export class Renderer {
     const hid: THREE.Object3D[] = [];
     for (const v of this.fighterViews.values()) if (v.root.visible) { v.root.visible = false; hid.push(v.root); }
     for (const v of this.lootViews.values()) if (v.root.visible) { v.root.visible = false; hid.push(v.root); }
-    for (const o of [this.zoneWall, this.playerRing, this.aimLine, this.plane]) if (o && o.visible) { o.visible = false; hid.push(o); }
+    for (const o of [this.zoneWall, this.playerRing, this.aimLine]) if (o && o.visible) { o.visible = false; hid.push(o); }
     // alle Baumkronen sichtbar, Dächer voll, Licht von schräg oben, ohne Nebel
     this.cullTrees(W / 2 / S, W / 2 / S, 1e9);
     const fog = this.scene.fog; this.scene.fog = null;
@@ -3102,7 +3055,6 @@ export class Renderer {
     if (this.waterMat) this.waterMat.uniforms.uT.value = this.time;
     if (this.foamMat) this.foamMat.uniforms.uT.value = this.time;
     this.windTime.value = this.time;
-    if (this.plane) this.plane.visible = false;
     if (this.playerRing) this.playerRing.visible = false;
     if (this.aimLine) this.aimLine.visible = false;
     for (const f of this.propAnims) f(this.time, Math.min(dt, 0.05));

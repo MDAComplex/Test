@@ -1490,14 +1490,6 @@ export class Hud {
       g.lineWidth = 2 * q;
       g.beginPath(); g.arc(d.x * k, d.y * k, (7 + Math.sin(now / 150) * 2) * q, 0, 7); g.stroke();
     }
-    if (false as boolean) {
-      const pl = game.plane;
-      g.strokeStyle = 'rgba(255,255,255,0.75)';
-      g.setLineDash([8 * q, 6 * q]);
-      g.lineWidth = 2 * q;
-      g.beginPath(); g.moveTo(pl.x1 * k, pl.y1 * k); g.lineTo(pl.x2 * k, pl.y2 * k); g.stroke();
-      g.setLineDash([]);
-    }
     const zc = game.zoneCur, zn = game.zoneNext;
     g.save();
     g.beginPath();

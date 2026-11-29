@@ -423,4 +423,22 @@ describe('Raketenwerfer', () => {
     for (let t = 0; t < 600; t += 16) g.update(16);
     expect(p.hp).toBeLessThan(60);
   });
+
+  it('Mitspieler lassen dir eine bessere Waffe liegen und spielen nach deinem Tod als Team weiter', () => {
+    const g = new Game(generateMap(1234), undefined, 'squad');
+    g.time = 30000;
+    for (const f of g.fighters) { f.phase = 'ground'; f.z = 0; if (f.team !== g.player.team) { f.alive = false; f.x = 10; f.y = 10; } }
+    const p = g.player;
+    const s = g.findFreeNear(4800, 4800);
+    p.x = s.x; p.y = s.y;
+    const mates = g.teammates(p);
+    const m = mates[0];
+    m.x = p.x + 60; m.y = p.y; m.weapon = p.weapon;
+    const l = g.spawnLoot(p.x + 40, p.y, 'w:rifle:3');
+    for (let t = 0; t < 3000; t += 16) { g.update(16); m.x = p.x + 60; m.y = p.y; }
+    expect(l.taken).toBe(false);
+    // Spieler tot: ein Mitspieler führt das Team
+    p.alive = false;
+    expect((g as any).teamLead(mates[1])).toBe(mates[0]);
+  });
 });

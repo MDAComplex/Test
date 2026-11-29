@@ -3,6 +3,7 @@ import { WEAPONS, WeaponId, WeaponDef, parseWeapon, wKind, weaponScore, rollRari
 import { MapData, LootKind, Obs, House, isLand, ISLAND, clampToLand, landRadius } from '../mapgen';
 import { botNames, BODY_COLORS, PLAYER_COLOR } from '../names';
 import { recordResult } from '../storage';
+import { Nav } from './nav';
 import type { ChuteDesign } from '../chute';
 import type { WrapId } from '../wraps';
 
@@ -35,7 +36,7 @@ export interface Obstacle {
   /** zuletzt hat der Spieler am Öffnen mitgewirkt */
   playerNear?: boolean;
 }
-export interface Loot { id: number; kind: LootKind; x: number; y: number; taken: boolean; from?: { x: number; y: number }; /** Munitionsmenge (sonst eine Packung) */ amount?: number; /** Karten-Munition: Sorte darf noch an Spieler in der Nähe angepasst werden */ fresh?: boolean }
+export interface Loot { id: number; kind: LootKind; x: number; y: number; taken: boolean; from?: { x: number; y: number }; /** Munitionsmenge (sonst eine Packung) */ amount?: number; /** Karten-Munition: Sorte darf noch an Spieler in der Nähe angepasst werden */ fresh?: boolean; /** Haus, in dem der Gegenstand liegt (-1 draußen), wird beim ersten Bedarf berechnet */ house?: number }
 /** Munitionssorte eines Gegenstands (oder null) */
 export const ammoKind = (k: LootKind): AmmoType | null => (k.startsWith('a:') ? (k.slice(2) as AmmoType) : null);
 export interface Bullet {
@@ -173,6 +174,10 @@ export class Fighter {
   /** Bot hebt gerade etwas auf (braucht wie der Spieler Zeit) */
   pickLoot: Loot | null = null;
   pickT = 0;
+  /** Landegruppe im Team: 0 = beim Anführer/Spieler, sonst eigene Gruppe in der Nähe */
+  dropGroup = 0;
+  /** zuletzt selbst getroffener Gegner */
+  foe: Fighter | null = null; foeAt = -99999;
   /** Aussehen: Figur und Fallschirm */
   look: { char: 'man' | 'woman' | 'jackal' | 'luchador'; chute: 'round' | 'wing'; outfit?: 'none' | 'astronaut' | 'skeleton' | 'office' | 'jogger'; design?: ChuteDesign; wrap?: WrapId } = { char: 'man', chute: 'round', outfit: 'none' };
   vx = 0;
@@ -184,6 +189,24 @@ export class Fighter {
   strafe = 1; lastX = 0; lastY = 0; avoidUntil = 0; avoidAngle = 0;
   lootTarget: Target | null = null; lootUntil = 0;
   jumpAt = 0; landX = 0; landY = 0;
+  /** Weg über das Laufraster */
+  path: { x: number; y: number }[] | null = null; pathI = 0; pathAt = 0; pathGX = 0; pathGY = 0;
+  /** an der Tür kurz reinschauen, bevor es ins Haus geht */
+  peekedHouse = -1; doorWaitUntil = 0;
+  /** Umschauen: Blickrichtung und wie lange */
+  lookAngle = 0; lookUntil = 0;
+  /** gesehene Häuser (von innen durchsucht) */
+  visited = new Set<number>();
+  /** Suche nach einem verlorenen Gegner */
+  searchX = 0; searchY = 0; searchUntil = 0; searchStep = 0;
+  /** Feuerstöße: Schüsse bis zur nächsten kurzen Pause */
+  burstLeft = 0; burstPause = 0;
+  /** ein Vorhaben eine Weile durchziehen statt ständig umzuentscheiden */
+  commitX = 0; commitY = 0; commitUntil = 0;
+  /** Zwischenstation (Deckung) auf dem Weg in die Zone */
+  wpX = 0; wpY = 0; wpUntil = 0;
+  /** Position für das Rundenende */
+  endX = 0; endY = 0; endKey = -1;
 
   constructor(id: number, name: string, isPlayer: boolean, color: number) {
     this.id = id;
@@ -254,6 +277,8 @@ export const lootLabel = (k: LootKind) =>
 
 // ---------- Spiel ----------
 
+const NAV_CACHE = new WeakMap<MapData, Nav>();
+
 export class Game {
   map: MapData;
   houses: House[];
@@ -261,6 +286,8 @@ export class Game {
   fighters: Fighter[] = [];
   player: Fighter;
   obstacles: Obstacle[] = [];
+  /** nur Kisten, Truhen und Versorgungspakete (schneller als alle Hindernisse durchzugehen) */
+  private containers: Obstacle[] = [];
   grid: Obstacle[][];
   queryStamp = 0;
   loot: Loot[] = [];
@@ -272,7 +299,12 @@ export class Game {
   phase = 0;
   phaseStart = PLANE_TIME;
   zoneState: 'wait' | 'shrink' | 'done' = 'wait';
-  plane: { x1: number; y1: number; x2: number; y2: number };
+  /** Laufraster für die Wegsuche der Bots */
+  nav: Nav;
+  /** Wegsuchen pro Bild begrenzen, damit das Spiel flüssig bleibt */
+  private navBudget = 0;
+  private dt = 0.016;
+  private riverBox: { x0: number; x1: number; y0: number; y1: number } | null = null;
   events: GameEvent[] = [];
   /** zuletzt gehörte Schüsse (für Bots: hinlaufen oder meiden) */
   private shotsHeard: { x: number; y: number; t: number; by: Fighter }[] = [];
@@ -298,6 +330,8 @@ export class Game {
   /** gewählter Landepunkt des Spielers (in der Auswahlphase) */
   dropPick: { x: number; y: number } | null = null;
   private dropPickAt = 0;
+  /** gemeinsame Ausweich-Landeplätze der Mitspieler (pro Gruppe) */
+  private mateNear: { from: { x: number; y: number }; spots: Record<number, { x: number; y: number }> } | null = null;
   mode: Mode;
   constructor(map: MapData, playerColor = PLAYER_COLOR, mode: Mode = 'solo', look?: Fighter['look']) {
     this.mode = mode;
@@ -307,12 +341,10 @@ export class Game {
     for (const o of map.obstacles) this.addObstacle(o);
     for (const l of map.loot) { const sl = this.spawnLoot(l.x, l.y, l.kind, false); if (l.kind.startsWith('a:')) sl.fresh = true; }
 
-    // Flugroute quer über die Karte
-    const a = 400 + Math.random() * (WORLD - 800), b = 400 + Math.random() * (WORLD - 800);
-    const m = 300;
-    this.plane = Math.random() < 0.5
-      ? { x1: -m, y1: a, x2: WORLD + m, y2: b }
-      : { x1: a, y1: -m, x2: b, y2: WORLD + m };
+    // Laufraster (pro Karte nur einmal berechnet)
+    let nav = NAV_CACHE.get(map);
+    if (!nav) { nav = new Nav(WORLD, 30, (x, y) => this.isFree(x, y, 19) && !this.wet(x, y, 14)); NAV_CACHE.set(map, nav); }
+    this.nav = nav;
 
     this.player = this.addFighter('Du', true, playerColor);
     if (look) this.player.look = { ...look };
@@ -335,16 +367,9 @@ export class Game {
       f.rotEarly = -6000 + Math.random() * 22000 + (f.persona === 'looter' ? -7000 : f.persona === 'rat' ? 6000 : 0);
       const sk = Math.random();
       f.skill = sk < 0.3 ? 0.65 : sk < 0.85 ? 1 : 1.35;
-      // erster Bot eines Teams plant den Absprung, die anderen folgen ihm
-      const lead = this.fighters.find((x) => x.team === f.team && x !== f) ?? null;
-      f.leader = lead;
-      if (lead && !lead.isPlayer) {
-        f.landX = lead.landX + (Math.random() - 0.5) * 220;
-        f.landY = lead.landY + (Math.random() - 0.5) * 220;
-      } else {
-        this.planBotDrop(f);
-      }
+      f.leader = this.fighters.find((x) => x.team === f.team && x !== f) ?? null;
     }
+    this.planTeamDrops();
     for (const f of this.fighters) { f.x = WORLD / 2; f.y = WORLD / 2; }
 
     this.zoneCur = { x: ISLAND.x, y: ISLAND.y, r: ISLAND.r * 1.12 };
@@ -375,6 +400,7 @@ export class Game {
     const blocks = o.kind !== 'water' && o.kind !== 'fence';
     const ob: Obstacle = { id: this.ids++, kind: o.kind, x: o.x, y: o.y, r: o.r, w: o.w, h: o.h, c: o.c, tall: o.tall, hide: o.hide, gold: o.gold, rect, circle, blocks, stamp: 0, opened: false, taken: false, progress: 0 };
     this.obstacles.push(ob);
+    if (isContainer(ob)) this.containers.push(ob);
     const c0 = clamp(Math.floor(rect.x / CELL), 0, GRID - 1), c1 = clamp(Math.floor((rect.x + rect.w) / CELL), 0, GRID - 1);
     const r0 = clamp(Math.floor(rect.y / CELL), 0, GRID - 1), r1 = clamp(Math.floor((rect.y + rect.h) / CELL), 0, GRID - 1);
     for (let cy = r0; cy <= r1; cy++) for (let cx = c0; cx <= c1; cx++) this.grid[cy * GRID + cx].push(ob);
@@ -445,15 +471,62 @@ export class Game {
     return { x, y };
   }
 
-  planePos(t = this.time / PLANE_TIME) {
-    const p = this.plane, k = clamp(t, 0, 1);
-    return { x: p.x1 + (p.x2 - p.x1) * k, y: p.y1 + (p.y2 - p.y1) * k, angle: Math.atan2(p.y2 - p.y1, p.x2 - p.x1) };
+  /**
+   * Landepunkte der Teams: wie echte Spieler landen manche alle zusammen, manche zu zweit,
+   * manche allein in der Nähe. Mitspieler des Spielers entscheiden, ob sie zu ihm kommen.
+   */
+  private planTeamDrops() {
+    const teams = new Map<number, Fighter[]>();
+    for (const f of this.fighters) { if (!teams.has(f.team)) teams.set(f.team, []); teams.get(f.team)!.push(f); }
+    for (const members of teams.values()) {
+      const bots = members.filter((m) => !m.isPlayer);
+      if (!bots.length) continue;
+      const withPlayer = bots.length < members.length;
+      const duo = this.mode === 'duo';
+      // Muster: alle zusammen, zu zweit aufgeteilt, oder einzelne ziehen allein los
+      const roll = Math.random();
+      const pattern = duo ? (roll < 0.72 ? 'all' : 'split') : roll < 0.52 ? 'all' : roll < 0.84 ? 'pairs' : 'split';
+      bots.forEach((b, i) => {
+        // Gruppe: 0 = beim Anführer bzw. Spieler, 1 = zweite Gruppe in der Nähe, 2+ = allein
+        const idx = withPlayer ? i + 1 : i;
+        b.dropGroup = pattern === 'all' ? 0 : pattern === 'pairs' ? (idx < 2 ? 0 : 1) : idx === 0 ? 0 : idx === 1 && Math.random() < 0.5 ? 0 : 1 + i;
+      });
+      if (withPlayer) continue; // Mitspieler des Spielers warten auf dessen Wahl (updateDrop)
+      const lead = bots[0];
+      this.planBotDrop(lead);
+      const near: Record<number, { x: number; y: number }> = {};
+      for (const b of bots.slice(1)) {
+        if (b.dropGroup === 0) { b.landX = lead.landX + (Math.random() - 0.5) * 240; b.landY = lead.landY + (Math.random() - 0.5) * 240; continue; }
+        if (!near[b.dropGroup]) near[b.dropGroup] = this.nearbyDrop(lead.landX, lead.landY);
+        const n = near[b.dropGroup];
+        b.landX = n.x + (Math.random() - 0.5) * 200; b.landY = n.y + (Math.random() - 0.5) * 200;
+      }
+    }
   }
 
-  /** Bots wählen ihren Landepunkt: meist bei einem Haus (Loot), sonst irgendwo auf der Insel */
+  /** Landepunkt bei einem anderen Haus in der Nähe (500 bis 1200 entfernt) */
+  private nearbyDrop(x: number, y: number) {
+    const cand = this.houses.filter((h) => { const d = Math.hypot(h.x - x, h.y - y); return d > 500 && d < 1200; });
+    const h = cand.length ? cand[Math.floor(Math.random() * cand.length)] : null;
+    const a = Math.random() * Math.PI * 2;
+    const p = h ? { x: h.x + Math.cos(a) * (h.s / 2 + 90), y: h.y + Math.sin(a) * (h.s / 2 + 90) } : { x: x + Math.cos(a) * 800, y: y + Math.sin(a) * 800 };
+    const lp = this.landPoint(clamp(p.x, 100, WORLD - 100), clamp(p.y, 100, WORLD - 100), 250);
+    return this.findFreeNear(lp.x, lp.y);
+  }
+
+  /** Bots wählen ihren Landepunkt: beliebte Orte, sonst bei einem Haus (Loot) oder irgendwo auf der Insel */
   private planBotDrop(f: Fighter) {
     let x: number, y: number;
-    if (Math.random() < 0.6 && this.houses.length) {
+    const pois = this.map.pois, r = Math.random();
+    if (r < 0.34 && pois.length) {
+      // beliebte Orte: große Orte ziehen mehr Spieler an (dort gibt es früh Kämpfe)
+      const ws = pois.map((p) => (p.big ? 3 : 1));
+      let v = Math.random() * ws.reduce((a, b) => a + b, 0), k = 0;
+      while (k < pois.length - 1 && (v -= ws[k]) > 0) k++;
+      const p = pois[k], a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * p.r * 0.8;
+      x = p.x + Math.cos(a) * d;
+      y = p.y + Math.sin(a) * d;
+    } else if (r < 0.82 && this.houses.length) {
       const h = this.houses[Math.floor(Math.random() * this.houses.length)];
       const a = Math.random() * Math.PI * 2;
       x = h.x + Math.cos(a) * (h.s / 2 + 80 + Math.random() * 120);
@@ -531,6 +604,8 @@ export class Game {
   update(dtMs: number) {
     const dt = Math.min(dtMs, 50) / 1000;
     this.time += Math.min(dtMs, 50);
+    this.navBudget = 4;
+    this.dt = dt;
     const now = this.time;
 
     this.updateZone(now);
@@ -573,11 +648,31 @@ export class Game {
     const p = this.player;
     // Auswahlphase: Mitspieler-Bots schließen sich nach kurzer Zeit dem Punkt des Spielers an
     if (!end && this.dropPick && this.mode !== 'solo') {
+      // Mitspieler entscheiden selbst: zu dir, oder zu zweit/allein ein Haus weiter
+      const pick = this.dropPick;
+      if (!this.mateNear || Math.hypot(this.mateNear.from.x - pick.x, this.mateNear.from.y - pick.y) > 300) this.mateNear = { from: { ...pick }, spots: {} };
       for (const m of this.teammates(p)) {
         if (m.phase !== 'plane' || now < this.dropPickAt + 700 + (m.id % 3) * 600) continue;
-        const k = m.id % 3;
-        m.landX = this.dropPick.x + (k - 1) * 110;
-        m.landY = this.dropPick.y + (k === 1 ? 90 : -60);
+        if (m.dropGroup === 0) {
+          const k = m.id % 3;
+          m.landX = pick.x + (k - 1) * 110;
+          m.landY = pick.y + (k === 1 ? 90 : -60);
+        } else {
+          const sp = this.mateNear.spots[m.dropGroup] ??= this.nearbyDrop(pick.x, pick.y);
+          m.landX = sp.x + ((m.id % 2) - 0.5) * 120; m.landY = sp.y + 50;
+        }
+      }
+    }
+    if (this.mode !== 'solo' && !this.dropPick) {
+      // Spieler hat noch nichts gewählt: Mitspieler haben schon eigene Pläne
+      const ms = this.teammates(p).filter((m) => m.phase === 'plane');
+      if (ms.length && !ms[0].landX) {
+        this.planBotDrop(ms[0]);
+        const spots: Record<number, { x: number; y: number }> = {};
+        for (const m of ms.slice(1)) {
+          if (m.dropGroup === 0) { m.landX = ms[0].landX + (Math.random() - 0.5) * 220; m.landY = ms[0].landY + (Math.random() - 0.5) * 220; }
+          else { const sp = spots[m.dropGroup] ??= this.nearbyDrop(ms[0].landX, ms[0].landY); m.landX = sp.x; m.landY = sp.y; }
+        }
       }
     }
     if (end && p.phase === 'plane' && !this.dropPick) {
@@ -656,7 +751,8 @@ export class Game {
 
   private resolve(f: Fighter) {
     const R = FIGHTER_R;
-    this.query(f.x - R - 110, f.y - R - 110, f.x + R + 110, f.y + R + 110, (o) => {
+    // Hindernisse sind in allen Rasterzellen ihres Rechtecks eingetragen: ein kleiner Rand reicht
+    this.query(f.x - R - 45, f.y - R - 45, f.x + R + 45, f.y + R + 45, (o) => {
       if (o.circle) {
         const dx = f.x - o.x, dy = f.y - o.y, d = Math.hypot(dx, dy), m = R + o.r;
         if (d < m && d > 0.001) {
@@ -727,6 +823,9 @@ export class Game {
   /** exakte Wasserprüfung entlang der Flusslinie: wer im Fluss steht (und nicht auf einer Brücke), wird ans Ufer geschoben */
   private keepOutOfRiver(f: Fighter) {
     const rv = this.map.river, pts = rv.pts;
+    // weit weg vom Fluss: nichts zu tun
+    const bb = this.riverBox ??= (() => { const m = rv.width + 60; return { x0: Math.min(...pts.map((p) => p.x)) - m, x1: Math.max(...pts.map((p) => p.x)) + m, y0: Math.min(...pts.map((p) => p.y)) - m, y1: Math.max(...pts.map((p) => p.y)) + m }; })();
+    if (f.x < bb.x0 || f.x > bb.x1 || f.y < bb.y0 || f.y > bb.y1) return;
     const half = rv.width / 2 + FIGHTER_R * 0.5;
     let best = Infinity, nx = 0, ny = 0;
     for (let i = 0; i < pts.length - 1; i++) {
@@ -849,8 +948,10 @@ export class Game {
       f.nextScan = now + 140 + Math.random() * 80;
       const t = this.findTarget(f, now);
       if (t !== f.target) {
+        const since = f.targetSince;
         f.target = t;
-        f.targetSince = now;
+        // findTarget kann eine Reaktionszeit (in der Zukunft) gesetzt haben
+        f.targetSince = since > now ? since : now;
       }
     }
     if (f.target && (!f.target.alive || f.target.phase !== 'ground')) f.target = null;
@@ -867,16 +968,24 @@ export class Game {
       }
     }
 
+    // Bots drehen sich mit begrenzter Geschwindigkeit (wie ein Mensch mit der Maus)
+    const maxTurn = (5.5 + 3.5 * f.skill) * this.dt;
+    const turn = (to: number, k: number) => { const s = wrap(to - f.aim) * k; f.aim += clamp(s, -maxTurn, maxTurn); };
     if (f.target) {
-      const ang = Math.atan2(f.target.y - f.y, f.target.x - f.x);
-      f.aim = rotateTo(f.aim, ang + (f.isPlayer ? 0 : f.aimError), 0.35);
+      turn(Math.atan2(f.target.y - f.y, f.target.x - f.x) + f.aimError, 0.35);
+    } else if (now < f.lookUntil) {
+      // umschauen oder zu einem Geräusch drehen
+      turn(f.lookAngle, 0.12);
     } else if (f.moveX || f.moveY) {
-      f.aim = rotateTo(f.aim, Math.atan2(f.moveY, f.moveX), 0.2);
+      turn(Math.atan2(f.moveY, f.moveX), 0.2);
     }
 
-    const canFire = f.target && !f.healUntil && now - f.targetSince > 650 / f.skill;
+    // Scharfschützen warten auf einen ruhigen Moment, statt sofort abzudrücken
+    const settle = (f.weapon.id === 'sniper' ? 950 : 650) / f.skill;
+    const canFire = f.target && !f.healUntil && now - f.targetSince > settle;
     if (canFire) this.tryFire(f, now);
-    else if (!f.target && f.mag < f.weapon.mag && f.ammo > 0 && now - f.lastShot > 1500) this.startReload(f, now);
+    // nachladen, wenn niemand zu sehen ist (schwache Bots vergessen es manchmal eine Weile)
+    else if (!f.target && f.mag < f.weapon.mag && f.ammo > 0 && now - f.lastShot > (f.skill < 1 && f.id % 3 === 0 ? 4000 : 1500)) this.startReload(f, now);
   }
 
   private findTarget(f: Fighter, now: number): Fighter | null {
@@ -894,15 +1003,49 @@ export class Game {
       else if (f.persona === 'looter' && !attacked && !this.geared(f, now)) bestD *= 0.85;
       else if (f.persona === 'hunter') bestD *= 1.06;
     }
+    let heard: Fighter | null = null, heardD = Infinity;
+    // im Team: Gegner, gegen die Mitspieler gerade kämpfen (oder die einen Mitspieler umgehauen haben), zählen näher
+    const focus = new Set<Fighter>();
+    if (this.mode !== 'solo' && !f.isPlayer) for (const m of this.teammates(f)) {
+      if (!m.alive) continue;
+      const fo = m.downed ? m.downedBy : this.foeOf(m);
+      if (fo && fo.alive) focus.add(fo);
+    }
     for (const o of this.fighters) {
       if (o === f || !o.alive || o.phase !== 'ground' || this.ally(o, f)) continue;
+      const raw = Math.hypot(o.x - f.x, o.y - f.y);
       // Niedergeschlagene werden erledigt, wenn kein stehender Gegner näher ist
-      const d = Math.hypot(o.x - f.x, o.y - f.y) * (o.downed ? 1.25 : 1);
+      const d = raw * (o.downed ? 1.25 : 1) * (focus.has(o) ? 0.72 : 1);
+      if (f.isPlayer) {
+        if (d >= bestD || (o.inBush && d > 140 && now - o.lastFiredAt > 900) || !this.hasLOS(f.x, f.y, o.x, o.y)) continue;
+        best = o; bestD = d; continue;
+      }
+      // Wahrnehmung der Bots: Sichtkegel nach vorne, ganz nah spürt man jeden,
+      // wer schießt oder rennt, ist zu hören (dann dreht sich der Bot dorthin)
+      const ang = Math.atan2(o.y - f.y, o.x - f.x);
+      const tracked = o === f.target || (f.memory?.who === o && now - f.memory.t < 2000) || (o === f.lastAttacker && now - f.lastHitAt < 2500);
+      const inView = Math.abs(wrap(ang - f.aim)) < 1.22;
+      const loud = (now - o.lastFiredAt < 1200 && raw < 750) || (o.moving && Math.hypot(o.vx, o.vy) > 105 && raw < 300);
+      if (!tracked && !inView && raw > 110) {
+        if (loud && raw < heardD) { heardD = raw; heard = o; }
+        continue;
+      }
       if (d >= bestD) continue;
       if (o.inBush && d > 140 && now - o.lastFiredAt > 900) continue;
-      if (!this.hasLOS(f.x, f.y, o.x, o.y)) continue;
+      if (!this.hasLOS(f.x, f.y, o.x, o.y)) { if (loud && raw < heardD && !inView) { heardD = raw; heard = o; } continue; }
       best = o;
       bestD = d;
+    }
+    if (!f.isPlayer && heard && !best && now > f.lookUntil - 300) {
+      // Geräusch: kurz hinschauen, die Stelle grob merken
+      f.lookAngle = Math.atan2(heard.y - f.y, heard.x - f.x) + (Math.random() - 0.5) * 0.4;
+      f.lookUntil = now + 900 + Math.random() * 500;
+      if (!f.memory || now - f.memory.t > 1500) f.memory = { who: heard, x: heard.x + (Math.random() - 0.5) * 120, y: heard.y + (Math.random() - 0.5) * 120, t: now };
+    }
+    if (!f.isPlayer && best && best !== f.target) {
+      // Überraschung: wer den Gegner nicht schon im Blick hatte, braucht etwas, um zu reagieren
+      const known = f.memory?.who === best && now - f.memory.t < 3000;
+      if (!known) f.targetSince = now + (120 + Math.random() * 330) / f.skill;
     }
     return best;
   }
@@ -942,6 +1085,13 @@ export class Game {
       this.startReload(f, now);
       return;
     }
+    // Bots schießen mit Automatikwaffen kurze Feuerstöße mit kleinen Pausen
+    const auto = w.id === 'smg' || w.id === 'rifle' || w.id === 'minigun';
+    if (!f.isPlayer && auto) {
+      if (now < f.burstPause) return;
+      if (f.burstLeft <= 0) f.burstLeft = w.id === 'minigun' ? 12 + Math.floor(Math.random() * 10) : 4 + Math.floor(Math.random() * 5);
+      if (--f.burstLeft <= 0) f.burstPause = now + 160 + Math.random() * 240;
+    }
     f.mag--;
     f.lastShot = now;
     f.lastFiredAt = now;
@@ -961,7 +1111,9 @@ export class Game {
       const d = f.target ? Math.hypot(f.target.x - f.x, f.target.y - f.y) : w.range;
       const warm = Math.max(0, 1 - (now - f.targetSince) / 1400) * 0.3;
       const flinch = now < f.flinchUntil ? 0.35 : 0;
-      f.aimError = ((Math.random() - 0.5) * 2 * (0.12 + (d / w.range) * 0.3 + warm + flinch)) / f.skill;
+      // im Laufen ungenauer als im Stehen
+      const run = Math.min(1, Math.hypot(f.vx, f.vy) / BOT_SPEED) * 0.13;
+      f.aimError = ((Math.random() - 0.5) * 2 * (0.12 + (d / w.range) * 0.3 + warm + flinch + run)) / f.skill;
     }
     this.shotsHeard.push({ x: f.x, y: f.y, t: now, by: f });
     if (this.shotsHeard.length > 40) this.shotsHeard.shift();
@@ -1090,6 +1242,8 @@ export class Game {
 
   damage(f: Fighter, amount: number, attacker: Fighter | null, ignoreArmor: boolean, weapon: string) {
     if (!f.alive) return;
+    // wen greift wer an (Mitspieler helfen gezielt beim selben Gegner)
+    if (attacker && attacker !== f) { attacker.foe = f; attacker.foeAt = this.time; }
     if (f.downed) {
       f.downHp -= amount;
       this.events.push({ type: 'damage', f, amount: Math.round(amount), byPlayer: attacker === this.player, toPlayer: f === this.player, shield: false, fromX: attacker ? attacker.x : null, fromY: attacker ? attacker.y : null });
@@ -1246,7 +1400,10 @@ export class Game {
     const key = this.phase * 10 + (c === this.zoneNext ? 1 : 0);
     if (f.rotKey !== key) {
       f.rotKey = key;
-      const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * c.r * 0.55;
+      // manche bleiben am Rand der neuen Zone (auf der Seite, von der sie kommen), die meisten gehen weiter rein
+      const edge = (f.style === 'careful' || f.persona === 'hunter') && Math.random() < 0.4;
+      const a = edge ? Math.atan2(f.y - c.y, f.x - c.x) + (Math.random() - 0.5) * 1.1 : Math.random() * Math.PI * 2;
+      const rr = edge ? c.r * (0.72 + Math.random() * 0.13) : Math.sqrt(Math.random()) * c.r * 0.55;
       const rp = this.landPoint(c.x + Math.cos(a) * rr, c.y + Math.sin(a) * rr, 200);
       f.rotX = rp.x;
       f.rotY = rp.y;
@@ -1325,7 +1482,8 @@ export class Game {
       // im Freifall folgt jeder seiner festen Bahn, gelenkt wird erst am Schirm
       if (f.z > CHUTE_Z) { f.moveX = f.moveY = 0; return; }
       const lead = this.mode !== 'solo' ? (f.team === this.player.team ? this.player : f.leader) : null;
-      if (lead && lead.alive) { f.landX = lead.x + ((f.id % 3) - 1) * 90; f.landY = lead.y + ((f.id % 2) ? 70 : -70); }
+      // nur wer mit dem Anführer landen will, steuert zu ihm; die anderen bleiben bei ihrem eigenen Platz
+      if (lead && lead.alive && lead.phase !== 'ground' && f.dropGroup === 0) { f.landX = lead.x + ((f.id % 3) - 1) * 90; f.landY = lead.y + ((f.id % 2) ? 70 : -70); }
       const dx = f.landX - f.x, dy = f.landY - f.y, d = Math.hypot(dx, dy);
       f.moveX = d > 20 ? dx / d : 0;
       f.moveY = d > 20 ? dy / d : 0;
@@ -1337,9 +1495,11 @@ export class Game {
     const greedy = f.persona === 'looter' && this.phase < 2 && f.hp > 70 && !!f.lootTarget;
     const outside = dSafe > Math.max(40, safe.r * 0.8) && !greedy;
     const inHouse = this.houseAt(f.x, f.y);
+    if (inHouse >= 0) f.visited.add(inHouse);
     const t = f.target;
     let dx = 0, dy = 0;
     let goal: { x: number; y: number } | null = null;
+    let sg: { x: number; y: number } | null = null;
     if (this.mode !== 'solo') {
       const mates = this.teammates(f).filter((x) => x.alive && x.phase === 'ground');
       if (f.downed) {
@@ -1358,10 +1518,9 @@ export class Game {
         standing.push(f);
         const reviver = standing.sort((a, b) => Math.hypot(a.x - hurt.x, a.y - hurt.y) - Math.hypot(b.x - hurt.x, b.y - hurt.y))[0];
         const threat = hurt.downedBy && hurt.downedBy.alive ? hurt.downedBy : t;
-        if (reviver === f && (!t || Math.hypot(t.x - f.x, t.y - f.y) > 450)) {
-          const d = Math.hypot(hurt.x - f.x, hurt.y - f.y);
-          f.moveX = d > 30 ? (hurt.x - f.x) / d : 0;
-          f.moveY = d > 30 ? (hurt.y - f.y) / d : 0;
+        // erst wiederbeleben, wenn gerade keiner auf einen schießt und kein Gegner nah ist
+        if (reviver === f && (!t || Math.hypot(t.x - f.x, t.y - f.y) > 600) && now - f.lastHitAt > 1500) {
+          this.goTo(f, hurt.x, hurt.y, now, 30);
           return;
         }
         if (!t) {
@@ -1370,8 +1529,7 @@ export class Game {
           const slot = ((f.id % 3) - 1) * 0.9;
           const gx = hurt.x + Math.cos(base + slot) * 200, gy = hurt.y + Math.sin(base + slot) * 200;
           const d = Math.hypot(gx - f.x, gy - f.y);
-          f.moveX = d > 25 ? (gx - f.x) / d : 0;
-          f.moveY = d > 25 ? (gy - f.y) / d : 0;
+          this.goTo(f, gx, gy, now, 25);
           if (threat) f.aim = rotateTo(f.aim, Math.atan2(threat.y - f.y, threat.x - f.x), 0.25);
           else if (d <= 25) f.aim = rotateTo(f.aim, base + slot, 0.2);
           return;
@@ -1405,7 +1563,9 @@ export class Game {
       dx = f.coverX - f.x;
       dy = f.coverY - f.y;
       const atCover = Math.hypot(dx, dy) < 22;
-      if (atCover) { dx = 0; dy = 0; }
+      if (atCover) { dx = 0; dy = 0; } else goal = { x: f.coverX, y: f.coverY };
+      // in Deckung nachladen, bevor das Magazin ganz leer ist
+      if (atCover && now >= f.peekUntil && f.mag < f.weapon.mag * 0.6) this.startReload(f, now);
       // Peeken: kurz zur Seite raus, schießen, zurück; starke Bots wechseln dabei die Seite
       const m = f.memory;
       if (atCover && m && !f.reloading && f.mag > 0 && f.hp > 30 && now > f.retreatUntil) {
@@ -1418,7 +1578,7 @@ export class Game {
         }
         if (now < f.peekUntil) {
           const ang = Math.atan2(m.y - f.y, m.x - f.x) + (Math.PI / 2) * f.peekSide;
-          dx = Math.cos(ang); dy = Math.sin(ang);
+          dx = Math.cos(ang); dy = Math.sin(ang); goal = null;
         }
       }
     } else if (now < f.retreatUntil && t) {
@@ -1445,21 +1605,25 @@ export class Game {
         dx = gx - f.x; dy = gy - f.y;
         if (Math.hypot(dx, dy) < 40) { dx = Math.cos(ang + Math.PI / 2) * f.strafe; dy = Math.sin(ang + Math.PI / 2) * f.strafe; }
       } else {
-        let pref = f.weapon.id === 'fists' ? 20 : f.weapon.range * (f.style === 'aggro' ? 0.35 : f.style === 'careful' ? 0.7 : 0.55);
+        // Wunschentfernung je Waffe: Schrotflinte nah ran, Scharfschütze weit weg
+        const PREF: Record<WeaponId, number> = { fists: 20, shotgun: 105, smg: 165, pistol: 195, rifle: 275, minigun: 240, rocket: 300, sniper: 470 };
+        let pref = Math.min(PREF[f.weapon.id], f.weapon.range * 0.85) * (f.style === 'aggro' ? 0.8 : f.style === 'careful' ? 1.15 : 1);
         // Taktik: angeschlagene Gegner bedrängen, mit größerer Reichweite auf Abstand halten
-        if (t.hp + t.armor < 45 && f.hp > 55) pref = Math.min(pref, f.weapon.range * 0.3);
-        else if (f.skill >= 1 && t.weapon.range < f.weapon.range * 0.8) pref = f.weapon.range * 0.78;
+        if (t.hp + t.armor < 45 && f.hp > 55) pref = Math.min(pref, 140);
+        else if (f.skill >= 1 && t.weapon.range < f.weapon.range * 0.8) pref = Math.max(pref, f.weapon.range * 0.7);
         const radial = d > pref + 50 ? 1 : d < pref - 50 ? -0.8 : 0;
-        // Ausweichen: unregelmäßig die Seite wechseln, kurz stehen bleiben, dann wieder losrennen
+        // Ausweichen: ruhiger als früher, seltener die Seite wechseln, ab und zu kurz stehen bleiben
         if (now > f.strafeUntil) {
-          if (Math.random() < 0.65) f.strafe *= -1;
-          f.strafeUntil = now + 250 + Math.random() * 800 / f.skill;
-          if (f.skill >= 1 && Math.random() < 0.3) f.stopUntil = now + 180 + Math.random() * 220;
+          if (Math.random() < 0.55) f.strafe *= -1;
+          f.strafeUntil = now + 500 + Math.random() * 900 / f.skill;
+          if (f.skill >= 1 && Math.random() < 0.2) f.stopUntil = now + 200 + Math.random() * 250;
         }
-        if (now < f.stopUntil) { dx = 0; dy = 0; }
+        // wichtige Schüsse (Scharfschütze, Rakete): gute Bots bleiben dafür kurz stehen
+        const bigShot = (f.weapon.id === 'sniper' || f.weapon.id === 'rocket') && f.skill >= 1 && f.mag > 0 && now - f.lastShot > f.weapon.rate - 350;
+        if (now < f.stopUntil || bigShot) { dx = 0; dy = 0; }
         else {
-          dx = Math.cos(ang) * radial + Math.cos(ang + Math.PI / 2) * f.strafe;
-          dy = Math.sin(ang) * radial + Math.sin(ang + Math.PI / 2) * f.strafe;
+          dx = Math.cos(ang) * radial + Math.cos(ang + Math.PI / 2) * f.strafe * 0.75;
+          dy = Math.sin(ang) * radial + Math.sin(ang + Math.PI / 2) * f.strafe * 0.75;
         }
       }
       if (outside) {
@@ -1469,11 +1633,24 @@ export class Game {
     } else if (outside) {
       // Rotation: früh/spät je nach Bot, zu einem eigenen Punkt in der Zone (über Brücken, siehe unten)
       goal = this.rotPoint(f, safe);
+      // weite Wege: über Deckung (Häuser, Felsen, Bäume) statt quer übers offene Feld
+      const wp = this.rotWaypoint(f, goal, now);
+      if (wp) goal = wp;
       dx = goal.x - f.x;
       dy = goal.y - f.y;
     } else if (f.lastAttacker && f.lastAttacker.alive && now - f.lastHitAt < 2500 && now > f.retreatUntil) {
-      dx = f.lastAttacker.x - f.x;
-      dy = f.lastAttacker.y - f.y;
+      goal = { x: f.lastAttacker.x, y: f.lastAttacker.y };
+      dx = goal.x - f.x;
+      dy = goal.y - f.y;
+    } else if ((sg = this.supportGoal(f, now))) {
+      // Mitspieler kämpft: hingehen und seitlich versetzt unterstützen
+      goal = sg;
+      dx = goal.x - f.x; dy = goal.y - f.y;
+      if (Math.hypot(dx, dy) < 30) { dx = 0; dy = 0; goal = null; }
+    } else if ((sg = this.searchGoal(f, now))) {
+      // Gegner aus den Augen verloren: zur letzten Stelle, dann die Umgebung absuchen
+      goal = sg;
+      dx = goal.x - f.x; dy = goal.y - f.y;
     } else if (f.pickLoot && !f.pickLoot.taken && Math.hypot(f.pickLoot.x - f.x, f.pickLoot.y - f.y) < PICKUP_R) {
       // stehen bleiben, bis der Gegenstand aufgehoben ist
       dx = 0; dy = 0;
@@ -1486,18 +1663,22 @@ export class Game {
       // geheilt: zurück zum Angreifer
       goal = { x: f.lastAttacker.x, y: f.lastAttacker.y };
       dx = goal.x - f.x; dy = goal.y - f.y;
+    } else if (now < f.commitUntil && Math.hypot(f.commitX - f.x, f.commitY - f.y) > 50) {
+      // Vorhaben durchziehen (Versorgungspaket, Kampfgeräusch, Dritt-Partei)
+      goal = { x: f.commitX, y: f.commitY };
+      dx = goal.x - f.x; dy = goal.y - f.y;
     } else if (inHouse >= 0 && f.weapon.id !== 'fists' && ((f.persona === 'camper' && now < f.campUntil + 15000) || ((f.style === 'careful' || f.persona === 'camper') && this.heardFight(f, now)))) {
       // Haus verteidigen: innen an der Tür warten statt rauszulaufen
       const sp = this.holdSpot(f, inHouse);
       if (sp) {
-        dx = sp.x - f.x; dy = sp.y - f.y;
-        if (Math.hypot(dx, dy) < 16) { dx = 0; dy = 0; f.aim = rotateTo(f.aim, f.holdAim, 0.25); }
+        dx = sp.x - f.x; dy = sp.y - f.y; goal = sp;
+        if (Math.hypot(dx, dy) < 16) { dx = 0; dy = 0; goal = null; f.aim = rotateTo(f.aim, f.holdAim, 0.25); }
       }
     } else if (this.airdropGoal(f)) {
       // Versorgungspaket: hinlaufen, dort entstehen Kämpfe
       goal = this.airdropGoal(f)!;
       dx = goal.x - f.x; dy = goal.y - f.y;
-      if (Math.hypot(dx, dy) < 50) { dx = 0; dy = 0; }
+      if (Math.hypot(dx, dy) < 50) { dx = 0; dy = 0; } else this.commit(f, goal, now);
     } else if (this.thirdParty(f, now)) {
       // Dritt-Partei: zum Kampf, nah dran den schwächeren Beteiligten angreifen
       const h = this.thirdParty(f, now)!;
@@ -1508,16 +1689,21 @@ export class Game {
       }
       goal = { x: h.x, y: h.y };
       dx = h.x - f.x; dy = h.y - f.y;
+      this.commit(f, goal, now);
     } else if (f.persona === 'rat' && alive > 5 && this.heardFight(f, now)) {
       // Ratte: weg von Kämpfen
       const h = this.heardFight(f, now)!;
       dx = f.x - h.x; dy = f.y - h.y;
+      goal = this.awayPoint(f, dx, dy);
+      this.commit(f, goal, now);
     } else if (this.heardFight(f, now) && f.persona !== 'camper' && f.persona !== 'looter') {
       const h = this.heardFight(f, now)!;
       const bold = f.weapon.id !== 'fists' && f.hp > 60 && f.skill > 1.2;
       // Mutige laufen zum Kampf, Vorsichtige weichen aus
       dx = (h.x - f.x) * (bold ? 1 : -1);
       dy = (h.y - f.y) * (bold ? 1 : -1);
+      goal = bold ? { x: h.x, y: h.y } : this.awayPoint(f, dx, dy);
+      this.commit(f, goal, now);
     } else {
       if (!f.lootTarget) {
         const l = this.findUsefulTarget(f, safe);
@@ -1543,14 +1729,11 @@ export class Game {
       // Jäger: ausgerüstet aktiv Gegner suchen (zuletzt gesehen oder der nächste in der Gegend)
       let hunt: { x: number; y: number } | null = null;
       if (f.persona === 'hunter' && weaponScore(f.weapon) >= 2 && f.hp > 50) {
+        // nur, was er weiß: zuletzt gesehen oder gehörte Schüsse (kein Blick durch Wände)
         if (f.memory && now - f.memory.t < 6000) hunt = { x: f.memory.x, y: f.memory.y };
         else {
-          let bd = 850;
-          for (const o of this.fighters) {
-            if (o === f || !o.alive || o.phase !== 'ground' || this.ally(o, f)) continue;
-            const d = Math.hypot(o.x - f.x, o.y - f.y);
-            if (d < bd) { bd = d; hunt = { x: o.x, y: o.y }; }
-          }
+          const h = this.lastShotNear(f, now, 1100);
+          if (h) hunt = { x: h.x, y: h.y };
         }
       }
       if (now < f.campUntil) {
@@ -1558,11 +1741,12 @@ export class Game {
         dx = f.campX - f.x;
         dy = f.campY - f.y;
         if (Math.hypot(dx, dy) < 14) { dx = 0; dy = 0; }
-      } else if (this.followGap(f) > 340) {
-        // beim Team bleiben
+      } else if (this.followGap(f) > (now < PLANE_TIME + 90000 ? 950 : 650)) {
+        // nicht zu weit vom Team weg (anfangs looten alle eigenständig, später bleibt man enger zusammen)
         const lead = this.teamLead(f)!;
-        dx = lead.x - f.x;
-        dy = lead.y - f.y;
+        goal = this.regroupPoint(f, lead);
+        dx = goal.x - f.x;
+        dy = goal.y - f.y;
       } else if (hunt && (geared || !f.lootTarget)) {
         goal = hunt;
         dx = hunt.x - f.x; dy = hunt.y - f.y;
@@ -1575,6 +1759,12 @@ export class Game {
           dx = 0;
           dy = 0;
         }
+      } else if (this.endgame() && this.endSpot(f, safe)) {
+        // Rundenende: gute Position in Deckung halten und sich umschauen statt herumzulaufen
+        const e = this.endSpot(f, safe)!;
+        goal = e;
+        dx = e.x - f.x; dy = e.y - f.y;
+        if (Math.hypot(dx, dy) < 20) { dx = 0; dy = 0; goal = null; }
       } else {
         if (now > f.wanderUntil || Math.hypot(f.wanderX - f.x, f.wanderY - f.y) < 60) {
           const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * safe.r * 0.7;
@@ -1592,22 +1782,30 @@ export class Game {
     let len = Math.hypot(dx, dy);
     if (len > 0) {
       dx /= len; dy /= len;
-      // liegt das Ziel auf der anderen Flussseite? Dann zuerst zur nächsten Brücke
-      const gx = goal ? goal.x : f.x + dx * 500, gy = goal ? goal.y : f.y + dy * 500;
-      // durch Türen in Häuser hinein/hinaus, sonst über Brücken
-      const route = this.houseRoute(f, gx, gy) ?? this.bridgeRoute(f, gx, gy);
-      if (route) {
-        const rl = Math.hypot(route.x - f.x, route.y - f.y) || 1;
-        dx = (route.x - f.x) / rl; dy = (route.y - f.y) / rl;
-        len = 1;
+      if (goal) {
+        // Wegsuche: um Wände herum, durch Türen, über Brücken
+        const nd = this.navDir(f, goal.x, goal.y, now);
+        if (nd) { dx = nd.x; dy = nd.y; len = 1; }
+        // vor dem Betreten eines Hauses kurz durch die Tür schauen (nicht immer)
+        const hi = !t && inHouse < 0 ? this.houseAt(goal.x, goal.y) : -1;
+        if (hi >= 0 && f.peekedHouse !== hi) {
+          const h = this.houses[hi];
+          const door = h.doors.find((dd) => Math.hypot(dd.x + dd.nx * 55 - f.x, dd.y + dd.ny * 55 - f.y) < 50);
+          if (door) {
+            f.peekedHouse = hi;
+            if (Math.random() < 0.55) { f.doorWaitUntil = now + 300 + Math.random() * 450; f.lookAngle = Math.atan2(-door.ny, -door.nx); f.lookUntil = f.doorWaitUntil; }
+          }
+        }
       }
+      if (now < f.doorWaitUntil && !t) { dx = 0; dy = 0; len = 0; }
     }
     const moved = Math.hypot(f.x - f.lastX, f.y - f.lastY);
     if (len > 0 && moved < 6 && now > f.avoidUntil) {
-      f.avoidUntil = now + 600 + Math.random() * 500;
+      // hängt fest: Weg neu berechnen und kurz ausweichen
+      f.pathAt = 0;
+      f.avoidUntil = now + (f.path ? 250 : 500) + Math.random() * 300;
       f.avoidAngle = (Math.random() < 0.5 ? 1 : -1) * (Math.PI / 2 + Math.random() * 0.6);
-      f.lootTarget = null;
-      f.wanderUntil = 0;
+      if (!f.path) { f.lootTarget = null; f.wanderUntil = 0; }
     }
     f.lastX = f.x;
     f.lastY = f.y;
@@ -1616,8 +1814,214 @@ export class Game {
       dx = Math.cos(a);
       dy = Math.sin(a);
     }
+    if (!t && now > f.lookUntil + 700) {
+      // umschauen: im Stehen öfter, beim Laufen ab und zu ein Blick zur Seite
+      const standing = !dx && !dy;
+      if (Math.random() < (standing ? 0.3 : 0.06)) {
+        f.lookAngle = standing ? Math.random() * Math.PI * 2 : Math.atan2(dy, dx) + (Math.random() < 0.5 ? 1 : -1) * (0.8 + Math.random() * 1.0);
+        f.lookUntil = now + 500 + Math.random() * (standing ? 900 : 400);
+      } else if (!standing && f.skill < 1.3 && Math.random() < 0.012) {
+        // kleiner menschlicher Fehler: kurz zögern und sich orientieren
+        f.doorWaitUntil = now + 350 + Math.random() * 500;
+        f.lookAngle = Math.random() * Math.PI * 2; f.lookUntil = f.doorWaitUntil;
+      }
+    }
     f.moveX = dx;
     f.moveY = dy;
+  }
+
+  /**
+   * Richtung zum Ziel über das Laufraster: geradeaus, wenn frei, sonst entlang eines berechneten Weges
+   * (um Häuser, Zäune und Felsen herum, durch Türen, über Brücken).
+   */
+  private navDir(f: Fighter, gx: number, gy: number, now: number): { x: number; y: number } | null {
+    const d = Math.hypot(gx - f.x, gy - f.y);
+    if (d < 1) return null;
+    if (d < 45 || this.nav.clear(f.x, f.y, gx, gy)) { f.path = null; return { x: (gx - f.x) / d, y: (gy - f.y) / d }; }
+    let p = f.path;
+    if (!p || f.pathI >= p.length || now > f.pathAt + 3500 || Math.hypot(f.pathGX - gx, f.pathGY - gy) > 140) {
+      if (this.navBudget <= 0) {
+        // keine Rechenzeit mehr in diesem Bild: einfache Tür-/Brücken-Regel, im nächsten Bild wird geplant
+        const r = this.houseRoute(f, gx, gy) ?? this.bridgeRoute(f, gx, gy);
+        if (r) { const rl = Math.hypot(r.x - f.x, r.y - f.y) || 1; return { x: (r.x - f.x) / rl, y: (r.y - f.y) / rl }; }
+        return { x: (gx - f.x) / d, y: (gy - f.y) / d };
+      } else {
+        this.navBudget--;
+        p = f.path = this.nav.find(f.x, f.y, gx, gy);
+        f.pathI = 0; f.pathAt = now; f.pathGX = gx; f.pathGY = gy;
+        if (!p) return { x: (gx - f.x) / d, y: (gy - f.y) / d };
+      }
+    }
+    // nächsten Wegpunkt wählen: erreichte überspringen, Abkürzungen nehmen
+    for (let k = 0; k < 2 && f.pathI < p.length - 1; k++) {
+      const n = p[f.pathI + 1];
+      if (Math.hypot(p[f.pathI].x - f.x, p[f.pathI].y - f.y) < 26 || this.nav.clear(f.x, f.y, n.x, n.y)) f.pathI++;
+      else break;
+    }
+    const w = p[f.pathI];
+    const wd = Math.hypot(w.x - f.x, w.y - f.y);
+    if (wd < 20 && f.pathI === p.length - 1) { f.path = null; return { x: (gx - f.x) / d, y: (gy - f.y) / d }; }
+    // weggeschoben worden: beim nächsten Mal neu planen
+    if (wd > 160 && !this.nav.clear(f.x, f.y, w.x, w.y)) f.pathAt = 0;
+    return { x: (w.x - f.x) / (wd || 1), y: (w.y - f.y) / (wd || 1) };
+  }
+
+  /** zu einem Punkt laufen (mit Wegsuche), stehen bleiben im Umkreis stop */
+  private goTo(f: Fighter, x: number, y: number, now: number, stop = 25) {
+    if (Math.hypot(x - f.x, y - f.y) <= stop) { f.moveX = f.moveY = 0; return; }
+    const d = this.navDir(f, x, y, now);
+    f.moveX = d ? d.x : 0; f.moveY = d ? d.y : 0;
+  }
+
+  /**
+   * Suche nach einem Gegner, den der Bot aus den Augen verloren hat: erst zur letzten Stelle,
+   * dann zwei, drei Punkte in der Nähe (um Ecken schauen), nach einigen Sekunden aufgeben.
+   */
+  private searchGoal(f: Fighter, now: number): { x: number; y: number } | null {
+    const m = f.memory;
+    if (!m || f.weapon.id === 'fists' || f.dry || f.hp < 45) return null;
+    if (f.persona === 'rat' && this.aliveCount() > 5) return null;
+    if (f.persona === 'looter' && !this.geared(f, now)) return null;
+    if (now - m.t > 8000 || !m.who.alive) return null;
+    if (f.searchUntil < m.t) {
+      // neue Suche
+      f.searchX = m.x; f.searchY = m.y; f.searchStep = 0; f.searchUntil = now + 2500;
+    } else if (Math.hypot(f.searchX - f.x, f.searchY - f.y) < 40 || now > f.searchUntil) {
+      if (f.searchStep >= 2) return null;
+      f.searchStep++;
+      const a = Math.random() * Math.PI * 2, r = 120 + Math.random() * 140;
+      const p = this.findFreeNear(m.x + Math.cos(a) * r, m.y + Math.sin(a) * r);
+      f.searchX = p.x; f.searchY = p.y; f.searchUntil = now + 2500;
+      f.lookAngle = Math.atan2(m.y - f.y, m.x - f.x); f.lookUntil = now + 600;
+    }
+    return { x: f.searchX, y: f.searchY };
+  }
+
+  /** zuletzt gehörter Schuss eines Gegners (größere Reichweite als heardFight, ältere Schüsse zählen auch) */
+  private lastShotNear(f: Fighter, now: number, range: number) {
+    for (let i = this.shotsHeard.length - 1; i >= 0; i--) {
+      const h = this.shotsHeard[i];
+      if (now - h.t > 6000) break;
+      if (h.by === f || this.ally(h.by, f)) continue;
+      if (Math.hypot(h.x - f.x, h.y - f.y) < range) return h;
+    }
+    return null;
+  }
+
+  /** letzte Phase der Runde: wenige Spieler oder kleine Zone */
+  private endgame() {
+    return this.aliveCount() <= 12 || this.phase >= PHASES.length - 3;
+  }
+
+  /** Position fürs Rundenende: neben einer Deckung in der sicheren Zone (pro Zone neu gewählt) */
+  private endSpot(f: Fighter, safe: Circle): { x: number; y: number } | null {
+    const key = this.phase * 10 + (safe === this.zoneNext ? 1 : 0);
+    if (f.endKey !== key) {
+      f.endKey = key;
+      let best: { x: number; y: number } | null = null, bs = Infinity;
+      const r = safe.r * 0.75;
+      this.query(safe.x - r, safe.y - r, safe.x + r, safe.y + r, (o) => {
+        if (!o.blocks || isContainer(o) || o.kind === 'wall') return;
+        const dc = Math.hypot(o.x - safe.x, o.y - safe.y);
+        if (dc > r) return;
+        const sc = Math.hypot(o.x - f.x, o.y - f.y) + dc * 0.5 + Math.random() * 120;
+        if (sc < bs) { bs = sc; best = { x: o.x, y: o.y }; }
+      });
+      const b = best as { x: number; y: number } | null;
+      if (b) {
+        // auf die Seite zur Zonenmitte (dort kommen weniger Gegner von hinten)
+        const a = Math.atan2(safe.y - b.y, safe.x - b.x);
+        const p = this.findFreeNear(b.x + Math.cos(a) * 70, b.y + Math.sin(a) * 70);
+        f.endX = p.x; f.endY = p.y;
+      } else { f.endX = NaN; }
+    }
+    return Number.isNaN(f.endX) ? null : { x: f.endX, y: f.endY };
+  }
+
+  /** Gegner, gegen den ein Kämpfer gerade kämpft */
+  private foeOf(x: Fighter): Fighter | null {
+    const now = this.time;
+    const c = x.isPlayer ? null : x.target;
+    if (c && c.alive) return c;
+    if (x.foe && x.foe.alive && now - x.foeAt < 4000) return x.foe;
+    if (x.lastAttacker && x.lastAttacker.alive && now - x.lastHitAt < 4000) return x.lastAttacker;
+    return null;
+  }
+
+  /** Mitspieler in der Nähe kämpft: Platz seitlich neben ihm, Richtung Gegner */
+  private supportGoal(f: Fighter, now: number): { x: number; y: number } | null {
+    if (this.mode === 'solo' || f.weapon.id === 'fists' || f.dry || f.hp < 40) return null;
+    let best: { x: number; y: number } | null = null, bd = 1100;
+    for (const m of this.teammates(f)) {
+      if (!m.alive || m.downed || m.phase !== 'ground') continue;
+      const fighting = now - m.lastFiredAt < 2500 || now - m.lastHitAt < 2500;
+      if (!fighting) continue;
+      const d = Math.hypot(m.x - f.x, m.y - f.y);
+      if (d > bd) continue;
+      const foe = this.foeOf(m);
+      if (foe) {
+        // seitlich versetzt (nicht direkt hinter dem Mitspieler in der Schusslinie)
+        const a = Math.atan2(foe.y - m.y, foe.x - m.x), side = f.id % 2 ? 1 : -1;
+        const p = { x: m.x + Math.cos(a) * 90 + Math.cos(a + side * Math.PI / 2) * 160, y: m.y + Math.sin(a) * 90 + Math.sin(a + side * Math.PI / 2) * 160 };
+        best = this.findFreeNear(p.x, p.y);
+      } else best = { x: m.x, y: m.y };
+      bd = d;
+    }
+    return best;
+  }
+
+  /** zum Team zurück: nicht alle in dasselbe Haus drängeln, einer geht rein, die anderen sichern vor der Tür */
+  private regroupPoint(f: Fighter, lead: Fighter) {
+    const hi = this.houseAt(lead.x, lead.y);
+    if (hi < 0 || this.houseAt(f.x, f.y) === hi) return { x: lead.x, y: lead.y };
+    const inside = this.fighters.some((m) => m !== f && m !== lead && m.team === f.team && m.alive && !m.isPlayer && this.houseAt(m.x, m.y) === hi);
+    if (!inside) return { x: lead.x, y: lead.y };
+    const h = this.houses[hi], d = h.doors[f.id % h.doors.length] ?? h.doors[0];
+    return d ? this.findFreeNear(d.x + d.nx * 130 + d.ny * 60 * (f.id % 2 ? 1 : -1), d.y + d.ny * 130 + d.nx * 60) : { x: lead.x, y: lead.y };
+  }
+
+  /** Vorhaben für 2,5 bis 4 Sekunden festhalten */
+  private commit(f: Fighter, p: { x: number; y: number }, now: number) {
+    if (now < f.commitUntil) return;
+    f.commitX = p.x; f.commitY = p.y; f.commitUntil = now + 2500 + Math.random() * 1500;
+  }
+
+  /** Zwischenstation in Deckung auf dem Weg in die Zone */
+  private rotWaypoint(f: Fighter, goal: { x: number; y: number }, now: number) {
+    const dist = Math.hypot(goal.x - f.x, goal.y - f.y);
+    if (dist < 650) return null;
+    if (now < f.wpUntil && Math.hypot(f.wpX - f.x, f.wpY - f.y) > 45) return { x: f.wpX, y: f.wpY };
+    const dir = Math.atan2(goal.y - f.y, goal.x - f.x);
+    let best: { x: number; y: number } | null = null, bs = Infinity;
+    this.query(f.x - 700, f.y - 700, f.x + 700, f.y + 700, (o) => {
+      if (!o.blocks || isContainer(o) || o.kind === 'wall') return;
+      const d = Math.hypot(o.x - f.x, o.y - f.y);
+      if (d < 280 || d > 700) return;
+      const off = Math.abs(wrap(Math.atan2(o.y - f.y, o.x - f.x) - dir));
+      if (off > 0.55) return;
+      const sc = off * 600 + Math.abs(d - 480);
+      if (sc < bs) { bs = sc; best = { x: o.x, y: o.y }; }
+    });
+    for (const h of this.houses) {
+      const d = Math.hypot(h.x - f.x, h.y - f.y);
+      if (d < 300 || d > 800) continue;
+      const off = Math.abs(wrap(Math.atan2(h.y - f.y, h.x - f.x) - dir));
+      if (off > 0.5) continue;
+      const sc = off * 600 + Math.abs(d - 500) - 60;
+      if (sc < bs) { bs = sc; best = { x: h.x, y: h.y }; }
+    }
+    if (!best) return null;
+    const b = best as { x: number; y: number };
+    // neben die Deckung (Seite zum Ziel), nicht hinein
+    const p = this.findFreeNear(b.x + Math.cos(dir) * 90, b.y + Math.sin(dir) * 90);
+    f.wpX = p.x; f.wpY = p.y; f.wpUntil = now + 6000;
+    return p;
+  }
+
+  /** Punkt in Fluchtrichtung (an Land) */
+  private awayPoint(f: Fighter, dx: number, dy: number) {
+    const l = Math.hypot(dx, dy) || 1;
+    return this.landPoint(clamp(f.x + (dx / l) * 400, 80, WORLD - 80), clamp(f.y + (dy / l) * 400, 80, WORLD - 80), 150);
   }
 
   /** zuletzt gehörter Kampf in der Nähe (nicht vom Bot selbst oder seinem Team) */
@@ -1695,7 +2099,9 @@ export class Game {
   /** Anführer, dem ein Bot im Team folgt (Spieler oder erster Bot) */
   private teamLead(f: Fighter): Fighter | null {
     if (this.mode === 'solo') return null;
-    const lead = f.team === this.player.team ? this.player : f.leader;
+    let lead = f.team === this.player.team ? this.player : f.leader;
+    // Anführer tot: der erste lebende Mitspieler übernimmt (das Team spielt weiter zusammen)
+    if (!lead || !lead.alive) lead = this.fighters.find((x) => x.team === f.team && x.alive && !x.isPlayer) ?? null;
     return lead && lead !== f && lead.alive && lead.phase === 'ground' ? lead : null;
   }
 
@@ -1746,8 +2152,14 @@ export class Game {
     let bestD = (this.hasNoWeapon(f) ? 900 : 700) ** 2;
     const inSafe = (x: number, y: number) => (x - safe.x) ** 2 + (y - safe.y) ** 2 < safe.r * safe.r;
     const unarmed = this.hasNoWeapon(f);
+    const myHouse = this.houseAt(f.x, f.y);
     for (const l of this.loot) {
       if (l.taken || !this.isUseful(f, l.kind)) continue;
+      if (this.leaveForPlayer(f, l)) continue;
+      // kein Röntgenblick: Loot im Haus kennt man erst, wenn man drin ist oder durch die Tür schaut
+      if (l.house === undefined) l.house = this.houseAt(l.x, l.y);
+      if (l.house >= 0 && l.house !== myHouse && !this.lookedInto(f, l.house)) continue;
+      if (l.house < 0 && myHouse >= 0 && (l.x - f.x) ** 2 + (l.y - f.y) ** 2 > 260 * 260) continue;
       // unbewaffnet: nur Waffen (oder Munition für die leere Waffe) zählen, und die stark bevorzugt
       if (unarmed && !l.kind.startsWith('w:') && ammoKind(l.kind) !== ammoOf(f.weapon.id)) continue;
       const d = ((l.x - f.x) ** 2 + (l.y - f.y) ** 2) * (unarmed ? 0.25 : 1);
@@ -1759,13 +2171,48 @@ export class Game {
       const dist = ((d.x - f.x) ** 2 + (d.y - f.y) ** 2) * (f.style === 'careful' ? 0.6 : 0.2);
       if (dist < bestD && inSafe(d.x, d.y)) { best = { x: d.x, y: d.y, get taken() { return !!d.obstacle; } }; bestD = dist; }
     }
-    // Kisten sind wertvoll: zählen wie halbe Entfernung
-    for (const o of this.obstacles) {
+    // Kisten sind wertvoll: zählen wie halbe Entfernung (im Haus nur, wenn man es kennt)
+    for (const o of this.containers) {
       if (!isContainer(o) || o.opened) continue;
+      if (o.kind === 'chest') { const hi = this.houseAt(o.x, o.y); if (hi >= 0 && hi !== myHouse && !this.lookedInto(f, hi)) continue; }
       const d = ((o.x - f.x) ** 2 + (o.y - f.y) ** 2) * (o.kind === 'crate' ? 0.5 : 0.2);
       if (d < bestD && inSafe(o.x, o.y)) { best = o; bestD = d; }
     }
+    // nichts bekannt: das nächste unbekannte Haus durchsuchen (wie ein Spieler, der Raum für Raum lootet)
+    if (!best && (unarmed || !this.geared(f, this.time))) {
+      let bh = -1, bhd = 1000 * 1000;
+      this.houses.forEach((h, hi) => {
+        if (f.visited.has(hi) || !h.doors.length || !inSafe(h.x, h.y)) return;
+        const d = (h.x - f.x) ** 2 + (h.y - f.y) ** 2;
+        if (d < bhd) { bhd = d; bh = hi; }
+      });
+      if (bh >= 0) {
+        const h = this.houses[bh], dr = h.doors[f.id % h.doors.length];
+        const vis = f.visited;
+        best = { x: dr.x - dr.nx * 70, y: dr.y - dr.ny * 70, get taken() { return vis.has(bh); } };
+      }
+    }
     return best;
+  }
+
+  /** Mitspieler lassen dir Sachen liegen, die du gut brauchen kannst und die näher bei dir liegen */
+  private leaveForPlayer(f: Fighter, l: Loot) {
+    const p = this.player;
+    if (this.mode === 'solo' || f.team !== p.team || !p.alive || p.downed || p.phase !== 'ground') return false;
+    if (l.kind === 'medkit' || l.kind === 'bigmed') return false;
+    const dp = Math.hypot(l.x - p.x, l.y - p.y);
+    if (dp > 260 || dp > Math.hypot(l.x - f.x, l.y - f.y) + 40) return false;
+    if (l.kind.startsWith('w:')) return weaponScore(parseWeapon(l.kind)) > weaponScore(p.weapon) + 0.01;
+    if (l.kind === 'armor' || l.kind === 'armor25') return p.armor < 100;
+    const at = ammoKind(l.kind);
+    return !!at && at === ammoOf(p.weapon.id) && p.bag[at] < AMMO[at].max * 0.6;
+  }
+
+  /** hat der Bot in dieses Haus geschaut? (drin gewesen oder steht nah an einer Tür) */
+  private lookedInto(f: Fighter, hi: number) {
+    if (f.visited.has(hi)) return true;
+    for (const d of this.houses[hi].doors) if ((d.x - f.x) ** 2 + (d.y - f.y) ** 2 < 230 * 230) return true;
+    return false;
   }
 
   // ---------- Loot & Kisten ----------
@@ -1810,6 +2257,9 @@ export class Game {
         if (d2 > PICKUP_R * PICKUP_R) continue;
         if (!f.isPlayer) {
           if (!this.isUseful(f, l.kind)) continue;
+          if (this.leaveForPlayer(f, l)) continue;
+          // mitten im Beschuss nicht stehen bleiben, um zu heilen (erst in Deckung)
+          if ((l.kind === 'medkit' || l.kind === 'bigmed') && f.target && this.time - f.lastHitAt < 2500 && f.hp > 30) continue;
           if (f.pickLoot !== l) { f.pickLoot = l; f.pickT = 0; }
           f.pickT += 100;
           if (f.pickT >= pickTime(l.kind) && this.tryPickup(f, l, false)) { f.pickLoot = null; break; }
@@ -1827,10 +2277,13 @@ export class Game {
 
   /** Öffnen der Kisten: jedes Bild, damit der Ring flüssig läuft */
   private updateContainers(dt: number) {
-    for (const o of this.obstacles) {
-      if (!isContainer(o) || o.opened) continue;
+    const reach = FIGHTER_R + CRATE_REACH;
+    for (const o of this.containers) {
+      if (o.opened) continue;
       let near = false;
+      const hw = o.w / 2 + reach, hh = o.h / 2 + reach;
       for (const f of this.fighters) {
+        if (Math.abs(f.x - o.x) > hw || Math.abs(f.y - o.y) > hh) continue;
         if (!f.alive || f.phase !== 'ground' || f.downed) continue;
         const cx = clamp(f.x, o.rect.x, o.rect.x + o.rect.w), cy = clamp(f.y, o.rect.y, o.rect.y + o.rect.h);
         if (Math.hypot(f.x - cx, f.y - cy) <= FIGHTER_R + CRATE_REACH) {
