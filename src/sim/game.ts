@@ -203,6 +203,8 @@ export class Fighter {
   searchX = 0; searchY = 0; searchUntil = 0; searchStep = 0;
   /** Feuerstöße: Schüsse bis zur nächsten kurzen Pause */
   burstLeft = 0; burstPause = 0;
+  /** ab welcher Entfernung (Anteil der Reichweite) der Bot das Feuer eröffnet: je Bot verschieden und wechselt mit der Situation */
+  engageBase = 0.8; engageNow = 0.8; engageUntil = 0;
   /** ein Vorhaben eine Weile durchziehen statt ständig umzuentscheiden */
   commitX = 0; commitY = 0; commitUntil = 0;
   /** Zwischenstation (Deckung) auf dem Weg in die Zone */
@@ -371,6 +373,8 @@ export class Game {
       f.rotEarly = -6000 + Math.random() * 22000 + (f.persona === 'looter' ? -7000 : f.persona === 'rat' ? 6000 : 0);
       const sk = Math.random();
       f.skill = sk < 0.3 ? 0.65 : sk < 0.85 ? 1 : 1.35;
+      // manche eröffnen früh das Feuer, andere warten lieber, bis man näher ist
+      f.engageBase = 0.5 + Math.random() * 0.5 + (f.style === 'aggro' ? 0.08 : f.style === 'careful' ? -0.05 : 0);
       f.leader = this.fighters.find((x) => x.team === f.team && x !== f) ?? null;
     }
     // eingeladene Freunde werden die Mitspieler des Spielers (Name, Farbe, Aussehen)
@@ -1000,13 +1004,16 @@ export class Game {
 
   private findTarget(f: Fighter, now: number): Fighter | null {
     let best: Fighter | null = null;
-    // Bots greifen anfangs zurückhaltender an, später voll
-    const ramp = clamp(0.5 + ((now - PLANE_TIME) / 150000) * 0.5, 0.5, 1);
-    const styleK = f.style === 'aggro' ? 1.05 : f.style === 'careful' ? 0.8 : 0.92;
+    // volle Waffenreichweite von Anfang an (nur ganz leicht zurückhaltender in den ersten Sekunden am Boden)
+    const ramp = clamp(0.9 + ((now - PLANE_TIME) / 60000) * 0.1, 0.9, 1);
+    const styleK = f.style === 'aggro' ? 1.05 : f.style === 'careful' ? 0.95 : 1;
     // ohne Waffe nur Gegner direkt in der Nähe angreifen, sonst zuerst Waffe suchen
     let bestD = f.weapon.id === 'fists' ? 95 : f.weapon.range * (f.isPlayer ? 1 : ramp * styleK);
     if (!f.isPlayer && f.weapon.id !== 'fists') {
       const attacked = now - f.lastHitAt < 3000;
+      // Feuer-Entfernung: wechselt alle paar Sekunden leicht; wer schon kämpft oder beschossen wird, nutzt die volle Reichweite
+      if (now > f.engageUntil) { f.engageNow = Math.min(1, f.engageBase * (0.8 + Math.random() * 0.4)); f.engageUntil = now + 5000 + Math.random() * 6000; }
+      if (!attacked && !f.target) bestD *= f.engageNow;
       // Ratte: bis zu den Top 5 nur kämpfen, wenn sie angegriffen wird oder jemand ganz nah ist
       if (f.persona === 'rat' && !attacked && this.aliveCount() > 5) bestD *= 0.6;
       // Looter: erst ausrüsten, vorher nur in der Nähe kämpfen
@@ -1955,7 +1962,8 @@ export class Game {
    */
   sees(f: Fighter, o: { x: number; y: number; inBush?: boolean; lastFiredAt?: number }, now: number) {
     const dx = o.x - f.x, dy = o.y - f.y;
-    if (!inView(dx, dy)) return false;
+    // fair in beide Richtungen: wer den Bot auf seinem Bildschirm sehen kann, wird auch vom Bot gesehen
+    if (!inView(dx, dy) && !inView(-dx, -dy)) return false;
     const oh = this.houseAt(o.x, o.y);
     if (oh >= 0 && oh !== this.houseAt(f.x, f.y)) return false;
     if (o.inBush && Math.hypot(dx, dy) > 140 && now - (o.lastFiredAt ?? -1e9) > 900) return false;

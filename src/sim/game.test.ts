@@ -452,6 +452,22 @@ describe('Raketenwerfer', () => {
     expect(ft(bot, g.time)).toBe(p);
     expect(g.sees(bot, { x: bot.x + 600, y: bot.y }, g.time)).toBe(false);
     expect(g.sees(bot, { x: bot.x, y: bot.y - 300 }, g.time)).toBe(true);
-    expect(g.sees(bot, { x: bot.x, y: bot.y + 300 }, g.time)).toBe(false);
+    expect(g.sees(bot, { x: bot.x, y: bot.y + 300 }, g.time)).toBe(true);
+    expect(g.sees(bot, { x: bot.x, y: bot.y + 400 }, g.time)).toBe(false);
+  });
+
+  it('Bots schießen schon aus mittlerer Entfernung (nicht erst ganz nah)', () => {
+    const { g, p } = groundGame();
+    const bot = g.fighters.find((f) => !f.isPlayer)!;
+    bot.alive = true; bot.phase = 'ground'; bot.weapon = weaponOf('rifle', 3); bot.mag = 25; bot.bag.medium = 100;
+    bot.style = 'normal'; bot.persona = 'normal'; bot.skill = 1; bot.engageBase = bot.engageNow = 1; bot.engageUntil = 1e12;
+    bot.x = p.x + 330; bot.y = p.y; bot.lastX = bot.x; bot.lastY = bot.y;
+    const startD = Math.hypot(bot.x - p.x, bot.y - p.y);
+    let firstShotD = -1;
+    for (let t = 0; t < 4000 && firstShotD < 0; t += 16) {
+      g.update(16);
+      if (bot.lastShot > 0) firstShotD = Math.hypot(bot.x - p.x, bot.y - p.y);
+    }
+    expect(firstShotD).toBeGreaterThan(startD - 120);
   });
 });
