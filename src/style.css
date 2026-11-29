@@ -385,6 +385,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #16261a; tou
 .lb-pv { position: absolute; inset: 0; width: 100%; height: 100%; }
 .lb-podium { position: absolute; left: 8%; right: 8%; bottom: 3%; height: 16%; border-radius: 50%;
   background: radial-gradient(ellipse at center, rgba(255,210,63,0.55), rgba(255,210,63,0.12) 55%, rgba(255,210,63,0) 72%); }
+.lb-podium { display: none; }
 .lb-podium::after { content: ''; position: absolute; inset: 22% 14%; border-radius: 50%; border: 3px solid rgba(255,225,120,0.75); box-shadow: 0 0 22px rgba(255,210,63,0.7); }
 .lb-name { position: absolute; left: 50%; bottom: -4px; transform: translateX(-50%); padding: 3px 14px; border-radius: 999px; background: var(--panel); font-size: 16px; color: var(--gold); }
 .lb-slot { pointer-events: auto; font: inherit; color: #fff; width: clamp(84px, 11vw, 130px); height: clamp(130px, 30vh, 220px); border-radius: 22px; border: 3px dashed rgba(255,255,255,0.55);
@@ -505,7 +506,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #16261a; tou
 .lk-tabs button:hover { background: rgba(255,255,255,.13); }
 .lk-tabs button.on { background: linear-gradient(180deg, #ffd23f, #ff9a2e); color: #3a2200; box-shadow: 0 4px 14px rgba(255,170,40,.35); }
 .lk-stage { position: relative; border-radius: 22px; background: radial-gradient(ellipse at 50% 70%, rgba(255,210,63,.25), rgba(255,255,255,.04) 60%); overflow: hidden; }
-.lk-stage::after { content: ''; position: absolute; left: 18%; right: 18%; bottom: 9%; height: 7%; border-radius: 50%; border: 3px solid rgba(255,225,120,.6); box-shadow: 0 0 20px rgba(255,210,63,.5); pointer-events: none; }
 .lk-stage .pv { position: absolute; inset: 0; width: 100%; height: 100%; }
 .lk-sel { position: absolute; left: 0; right: 0; bottom: 10px; display: flex; justify-content: center; align-items: center; gap: 8px; pointer-events: none; }
 .lk-sel-name { font-size: 20px; text-shadow: var(--shadow); }
@@ -524,7 +524,15 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #16261a; tou
 .lk-card.on { box-shadow: inset 0 0 0 3px #ffd23f, 0 0 16px rgba(255,210,63,.55); }
 .lk-check { position: absolute; right: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; background: #ffd23f; color: #3a2200; font-size: 14px; display: grid; place-items: center; }
 .lk-card.locked { cursor: not-allowed; }
-.lk-card.locked img { filter: grayscale(1) brightness(.45); }
+.lk-card.locked img { filter: saturate(.75) brightness(.72); }
+.lk-card.locked .lk-lock { background: linear-gradient(180deg, rgba(8,14,26,.0) 30%, rgba(8,14,26,.55)); justify-content: flex-end; padding-bottom: 8px; }
+.lk-sec { grid-column: 1 / -1; font-weight: 800; font-size: 14px; opacity: .85; padding: 4px 2px 0; letter-spacing: .04em; text-transform: uppercase; }
+/* saubere, dezente Animationen */
+.lk-card { animation: lkIn .32s cubic-bezier(.2,.8,.3,1) both; transition: transform .15s ease, box-shadow .2s ease; }
+@keyframes lkIn { from { opacity: 0; transform: translateY(8px) scale(.97); } }
+.lk-card:active:not(.locked) { transform: scale(.96); }
+.lk-check { animation: lkPop .25s cubic-bezier(.3,1.6,.5,1) both; }
+@keyframes lkPop { from { transform: scale(0); } }
 .lk-lock { position: absolute; inset: 0 0 22px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 12px; }
 .lk-lock svg { width: 22px; height: 22px; fill: #fff; }
 .lk-extra { display: flex; flex-direction: column; gap: 6px; }
@@ -559,10 +567,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #16261a; tou
   .lk-tabs button { flex: 0 0 76px; }
 }
 /* feste Zeilenhöhen statt aspect-ratio (verhindert überlappende Karten auf manchen Browsern) */
-.lk-grid { grid-auto-rows: 128px; }
-.lk-grid.wide { grid-auto-rows: 96px; }
-.lk-card, .lk-grid.wide .lk-card { aspect-ratio: auto; height: 100%; }
-@media (max-height: 520px) { .lk-grid { grid-auto-rows: 96px; } .lk-grid.wide { grid-auto-rows: 74px; } }
+.lk-grid { grid-auto-rows: min-content; }
+.lk-card { aspect-ratio: auto; height: 128px; }
+.lk-grid.wide .lk-card { aspect-ratio: auto; height: 96px; }
+@media (max-height: 520px) { .lk-card { height: 96px; } .lk-grid.wide .lk-card { height: 74px; } }
 
 /* Ortsname beim Betreten */
 .placebanner { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); text-align: center; opacity: 0; pointer-events: none; }

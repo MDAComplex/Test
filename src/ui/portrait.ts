@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildCharacter, makeToon, CharKind, Outfit } from '../render/character';
+import { buildCharacter, makeToon, CharKind, Outfit, HairStyle } from '../render/character';
 import { buildGun } from '../render/guns';
 import { plushData } from '../render/plush';
 import type { WeaponId } from '../weapons';
@@ -25,13 +25,13 @@ function setup() {
   toon = makeToon(gradient);
 }
 
-export function portrait(kind: CharKind, color: number, seed: number, outfit: Outfit = 'none'): string {
-  const key = [kind, color, seed, outfit].join('|');
+export function portrait(kind: CharKind, color: number, seed: number, outfit: Outfit = 'none', hl: { hair?: HairStyle; hairColor?: number } = {}): string {
+  const key = [kind, color, seed, outfit, hl.hair, hl.hairColor].join('|');
   const hit = cache.get(key);
   if (hit) return hit;
   try {
     if (!gl) setup();
-    const rig = buildCharacter({ kind, shirt: color, seed, gradient, toon, outfit });
+    const rig = buildCharacter({ kind, shirt: color, seed, gradient, toon, outfit, ...hl });
     scene.add(rig.body);
     rig.body.updateMatrixWorld(true);
     // Kopf finden und die Kamera schräg von vorne darauf richten

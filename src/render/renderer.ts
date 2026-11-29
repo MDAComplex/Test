@@ -701,7 +701,7 @@ export class Renderer {
     shadow.position.y = 0.04;
     shadow.scale.setScalar(0.7);
     const lean = new THREE.Group();
-    const rig = buildCharacter({ kind: f.look.char, shirt: f.color, seed: f.id * 7 + 3, gradient: this.gradient, toon: this.charToon, outfit: f.look.outfit });
+    const rig = buildCharacter({ kind: f.look.char, shirt: f.color, seed: f.id * 7 + 3, gradient: this.gradient, toon: this.charToon, outfit: f.look.outfit, hair: f.look.hair, hairColor: f.look.hairColor });
     rig.gunKick.add(this.makeGun(f.weapon.id, f.weapon.tier, f.look.wrap));
     lean.add(rig.body);
     const { chute, disposables } = buildChute(f.look.chute, f.look.design ?? WHITE_CHUTE, this.gradient, this.m.line);

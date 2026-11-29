@@ -6,6 +6,7 @@ import { recordResult } from '../storage';
 import { Nav } from './nav';
 import type { ChuteDesign } from '../chute';
 import type { WrapId } from '../wraps';
+import type { HairStyle } from '../render/character';
 
 /** Bots tragen ab und zu ein Outfit, damit man die neuen Skins im Spiel sieht */
 const BOT_OUTFIT = () => {
@@ -179,7 +180,7 @@ export class Fighter {
   /** zuletzt selbst getroffener Gegner */
   foe: Fighter | null = null; foeAt = -99999;
   /** Aussehen: Figur und Fallschirm */
-  look: { char: 'man' | 'woman' | 'jackal' | 'luchador'; chute: 'round' | 'wing'; outfit?: 'none' | 'astronaut' | 'skeleton' | 'office' | 'jogger'; design?: ChuteDesign; wrap?: WrapId } = { char: 'man', chute: 'round', outfit: 'none' };
+  look: { char: 'man' | 'woman' | 'jackal' | 'luchador'; chute: 'round' | 'wing'; outfit?: 'none' | 'astronaut' | 'skeleton' | 'office' | 'jogger'; design?: ChuteDesign; wrap?: WrapId; hair?: HairStyle; hairColor?: number } = { char: 'man', chute: 'round', outfit: 'none' };
   vx = 0;
   vy = 0;
   aiming = false;

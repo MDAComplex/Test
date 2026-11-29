@@ -1,5 +1,6 @@
 import type { EmoteId } from './render/emotes';
 import { ChuteDesign, WHITE_CHUTE } from './chute';
+import { HAIR_PALETTE, type HairStyle } from './render/character';
 /** Spielerprofil: Erfahrung, Level, Skins, tägliche Aufgaben (im Browser gespeichert) */
 
 const KEY = 'zonerush.profile.v1';
@@ -56,6 +57,9 @@ export interface Profile {
   emote: EmoteId;
   /** Waffenlackierung */
   wrap: string;
+  /** Frisur (leer = Standard der Figur) und Haarfarbe */
+  hair?: HairStyle;
+  hairColor: string;
   tutorialDone: boolean;
   daily: { date: string; tasks: Task[] };
 }
@@ -77,7 +81,7 @@ function newDaily(date: string): Profile['daily'] {
 }
 
 export function loadProfile(): Profile {
-  let p: Profile = { xp: 0, skin: 'gelb', char: 'man', chute: 'round', outfit: 'none', chuteDesign: { ...WHITE_CHUTE }, emote: 'jubel', wrap: 'none', tutorialDone: false, daily: newDaily(today()) };
+  let p: Profile = { xp: 0, skin: 'gelb', char: 'man', chute: 'round', outfit: 'none', chuteDesign: { ...WHITE_CHUTE }, emote: 'jubel', wrap: 'none', hairColor: 'schwarz', tutorialDone: false, daily: newDaily(today()) };
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) p = { ...p, ...JSON.parse(raw) };
@@ -96,6 +100,13 @@ export function levelInfo(xp: number) {
   let level = 1, need = 300, rest = xp;
   while (rest >= need) { rest -= need; level++; need = 300 + (level - 1) * 150; }
   return { level, into: rest, need };
+}
+
+/** Frisur und Haarfarbe des Spielers für das Figurenmodell */
+export function hairLook(p: Profile) {
+  const def = p.char === 'woman' ? 'zopf' : 'kurz';
+  const fits = p.hair && (p.char === 'woman') === ['zopf', 'bob', 'lang', 'dutt', 'zoepfe'].includes(p.hair);
+  return { hair: (fits ? p.hair : def) as HairStyle, hairColor: (HAIR_PALETTE.find((h) => h.id === p.hairColor) ?? HAIR_PALETTE[0]).color };
 }
 
 export function skinColor(p: Profile) {

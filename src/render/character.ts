@@ -41,6 +41,17 @@ export type ChuteKind = 'round' | 'wing';
 
 const SKIN_TONES = [0xf7d2ad, 0xeec29a, 0xd9a274, 0xb57a50, 0x8d5a3a];
 const HAIR_COLORS = [0x3a2a1e, 0x1f1a17, 0x7a4a26, 0xc89a55, 0xa4472a];
+/** Frisuren (im Spind wählbar) */
+export type HairStyle = 'kurz' | 'tolle' | 'locken' | 'buzz' | 'zopf' | 'bob' | 'lang' | 'dutt' | 'zoepfe';
+export const HAIR_STYLES: { id: HairStyle; name: string; for: 'man' | 'woman' }[] = [
+  { id: 'kurz', name: 'Kurz', for: 'man' }, { id: 'tolle', name: 'Tolle', for: 'man' }, { id: 'locken', name: 'Locken', for: 'man' }, { id: 'buzz', name: 'Stoppel', for: 'man' },
+  { id: 'zopf', name: 'Pferdeschwanz', for: 'woman' }, { id: 'bob', name: 'Bob', for: 'woman' }, { id: 'lang', name: 'Lang', for: 'woman' }, { id: 'dutt', name: 'Dutt', for: 'woman' }, { id: 'zoepfe', name: 'Zöpfe', for: 'woman' },
+];
+/** Haarfarben zum Auswählen */
+export const HAIR_PALETTE: { id: string; name: string; color: number }[] = [
+  { id: 'schwarz', name: 'Schwarz', color: 0x1f1a17 }, { id: 'braun', name: 'Braun', color: 0x5a3820 }, { id: 'blond', name: 'Blond', color: 0xe0b45c },
+  { id: 'rot', name: 'Rot', color: 0xb8492a }, { id: 'weiss', name: 'Weiß', color: 0xe9e6e2 }, { id: 'pink', name: 'Pink', color: 0xff7eb6 }, { id: 'blau', name: 'Blau', color: 0x4a7dff },
+];
 
 /** geteilte Geometrien (einmal erzeugt) */
 const G = {
@@ -162,6 +173,75 @@ export function makeToon(gradient: THREE.Texture) {
   };
 }
 
+type Mk = (p: THREE.Object3D, g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, sx: number, sy: number, sz: number) => THREE.Mesh;
+/** Frisuren: Kopf-Koordinaten (+x = Gesicht, y = oben, z = seitlich), Kopfradius ca. 0,35 */
+function buildHair(head: THREE.Object3D, style: HairStyle, hair: THREE.Material, mk: Mk) {
+  const cap = (sx = 0.37, sy = 0.38, sz = 0.36, tilt = 0.25) => { mk(head, G.hemi, hair, -0.03, 0.035, 0, sx, sy, sz).rotation.z = tilt; };
+  // seitlich gekämmter Pony (für Mia): weich über die Stirn, eine Seite tiefer
+  const bangs = () => {
+    mk(head, G.sphere, hair, 0.235, 0.2, 0.03, 0.1, 0.115, 0.32).rotation.set(0.28, 0, -0.5);
+  };
+  switch (style) {
+    case 'kurz':
+      mk(head, G.hemi, hair, -0.03, 0.04, 0, 0.36, 0.36, 0.35);
+      mk(head, G.box, hair, 0.22, 0.22, 0, 0.12, 0.08, 0.5).rotation.z = -0.35;
+      break;
+    case 'tolle':
+      cap(0.365, 0.37, 0.355, 0.3);
+      mk(head, G.sphere, hair, 0.14, 0.33, 0, 0.2, 0.13, 0.25).rotation.z = -0.45;
+      mk(head, G.sphere, hair, 0.24, 0.31, 0.02, 0.1, 0.09, 0.19).rotation.z = -0.9;
+      break;
+    case 'locken': {
+      cap(0.37, 0.37, 0.36, 0.2);
+      const pts: [number, number, number][] = [[0.2, 0.26, 0.14], [0.22, 0.27, -0.1], [0.06, 0.35, 0.18], [0.04, 0.37, -0.04], [0.05, 0.34, -0.2], [-0.12, 0.34, 0.16], [-0.14, 0.35, -0.12], [-0.27, 0.22, 0.1], [-0.27, 0.22, -0.14], [-0.02, 0.24, 0.3], [-0.02, 0.24, -0.3], [-0.2, 0.05, 0.25], [-0.2, 0.05, -0.25], [-0.3, 0.02, 0]];
+      for (const [x, y, z] of pts) mk(head, G.sphere, hair, x, y, z, 0.1, 0.1, 0.1);
+      break;
+    }
+    case 'buzz':
+      mk(head, G.hemi, hair, -0.01, 0.02, 0, 0.355, 0.36, 0.355).rotation.z = 0.32;
+      break;
+    case 'zopf':
+      // hoher Pferdeschwanz: liegt am Hinterkopf an und fällt weich nach unten
+      cap(0.375, 0.39, 0.365, 0.28);
+      mk(head, G.sphere, hair, -0.13, -0.02, 0, 0.25, 0.29, 0.33);
+      bangs();
+      mk(head, G.ring, hair, -0.33, 0.2, 0, 0.06, 0.06, 0.06).rotation.y = Math.PI / 2;
+      mk(head, G.sphere, hair, -0.38, 0.12, 0, 0.09, 0.13, 0.1).rotation.z = 0.5;
+      mk(head, G.capsule, hair, -0.42, -0.08, 0, 0.075, 0.15, 0.085).rotation.z = 0.18;
+      mk(head, G.sphere, hair, -0.41, -0.3, 0, 0.055, 0.09, 0.06).rotation.z = -0.1;
+      break;
+    case 'bob':
+      cap(0.38, 0.39, 0.37, 0.15);
+      mk(head, G.sphere, hair, -0.08, -0.06, 0, 0.31, 0.3, 0.37);
+      for (const z of [0.24, -0.24]) mk(head, G.sphere, hair, 0.04, -0.1, z, 0.22, 0.25, 0.14);
+      mk(head, G.box, hair, 0.25, 0.22, 0, 0.1, 0.11, 0.56).rotation.z = -0.32;
+      break;
+    case 'lang':
+      cap(0.375, 0.39, 0.365, 0.2);
+      bangs();
+      mk(head, G.sphere, hair, -0.12, -0.03, 0, 0.26, 0.3, 0.34);
+      mk(head, G.capsule, hair, -0.22, -0.3, 0, 0.15, 0.22, 0.27).rotation.z = 0.12;
+      for (const z of [0.27, -0.27]) mk(head, G.capsule, hair, -0.07, -0.16, z, 0.08, 0.13, 0.07).rotation.x = z > 0 ? 0.15 : -0.15;
+      break;
+    case 'dutt':
+      cap(0.375, 0.39, 0.365, 0.3);
+      mk(head, G.sphere, hair, -0.12, 0, 0, 0.25, 0.27, 0.33);
+      bangs();
+      mk(head, G.sphere, hair, -0.17, 0.38, 0, 0.15, 0.14, 0.15);
+      mk(head, G.ring, hair, -0.14, 0.28, 0, 0.09, 0.09, 0.09).rotation.x = Math.PI / 2;
+      break;
+    case 'zoepfe':
+      cap(0.375, 0.39, 0.365, 0.22);
+      mk(head, G.sphere, hair, -0.12, -0.02, 0, 0.25, 0.28, 0.33);
+      mk(head, G.box, hair, 0.24, 0.22, 0, 0.08, 0.08, 0.52).rotation.z = -0.4;
+      for (const z of [0.25, -0.25]) {
+        for (let i = 0; i < 4; i++) mk(head, G.sphere, hair, -0.13 - i * 0.015, -0.12 - i * 0.11, z * (1 + i * 0.05), 0.07 - i * 0.004, 0.075, 0.07 - i * 0.004);
+        mk(head, G.sphere, hair, -0.19, -0.58, z * 1.2, 0.04, 0.06, 0.04);
+      }
+      break;
+  }
+}
+
 export function buildCharacter(opts: {
   kind: CharKind;
   shirt: number;
@@ -169,6 +249,9 @@ export function buildCharacter(opts: {
   gradient: THREE.Texture;
   toon: (c: number) => THREE.MeshToonMaterial;
   outfit?: Outfit;
+  /** Frisur und Haarfarbe (sonst Standard bzw. zufällig je seed) */
+  hair?: HairStyle;
+  hairColor?: number;
 }): Rig {
   const { toon } = opts;
   let kind = opts.kind;
@@ -186,7 +269,7 @@ export function buildCharacter(opts: {
   // Farben je Outfit (Vorlagen: Astronaut weiß/orange, Skelett schwarz/weiß, Büro Hemd/Krawatte)
   const SUIT = 0xebe6e1, GLOVE = 0x2f2f36, BLACK = 0x17171b, BONE = 0xf4f2ee, ORANGE = 0xff7a1a;
   const skin = toon(office ? 0xecb48a : jog ? 0xf0c08e : skinTone);
-  const hair = toon(office ? 0x3d2a22 : jog ? 0xe3b878 : hairTone);
+  const hair = toon(office ? 0x3d2a22 : jog ? 0xe3b878 : opts.hairColor ?? hairTone);
   const shirtColor = astro ? SUIT : skel ? BLACK : office ? 0xf1eef3 : jog ? NAVY : opts.shirt;
   const shirtMat = new THREE.MeshToonMaterial({ color: shirtColor, gradientMap: opts.gradient });
   const shirtDark = new THREE.MeshToonMaterial({
@@ -372,14 +455,8 @@ export function buildCharacter(opts: {
     mk(head, G.sphere, hair, 0.1, 0.32, -0.12, 0.18, 0.12, 0.2);
     for (const z of [0.15, -0.15]) mk(head, G.sphere, hair, -0.22, 0.22, z, 0.16, 0.14, 0.15);
     for (const z of [0.3, -0.3]) mk(head, G.sphere, hair, -0.04, 0.16, z, 0.14, 0.12, 0.07);
-  } else if (man) {
-    mk(head, G.hemi, hair, -0.03, 0.04, 0, 0.36, 0.36, 0.35);
-    mk(head, G.box, hair, 0.22, 0.22, 0, 0.12, 0.08, 0.5).rotation.z = -0.35;
   } else {
-    mk(head, G.hemi, hair, -0.02, 0.03, 0, 0.37, 0.38, 0.36);
-    mk(head, G.capsule, hair, -0.18, -0.12, 0, 0.17, 0.14, 0.3);
-    mk(head, G.sphere, hair, -0.36, 0.06, 0, 0.12, 0.12, 0.12);
-    mk(head, G.capsule, hair, -0.44, -0.18, 0, 0.07, 0.14, 0.07).rotation.z = 0.2;
+    buildHair(head, opts.hair ?? (man ? 'kurz' : 'zopf'), hair, mk);
   }
 
   // Arme: Schulter -> Ellbogen -> Hand; [0] = rechts (+Z)

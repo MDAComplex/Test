@@ -1,4 +1,4 @@
-import { Profile, SKINS, saveProfile, levelInfo } from '../profile';
+import { Profile, SKINS, saveProfile, levelInfo, hairLook } from '../profile';
 import { CHUTE_COLORS, CHUTE_LOGOS, CHUTE_PATTERNS, ChutePattern } from '../chute';
 import { EMOTES, RARITY_LABEL } from '../render/emotes';
 import { WRAPS, WrapId } from '../wraps';
@@ -9,7 +9,7 @@ import { gunIcon } from './portrait';
 import type { CharKind, Outfit } from '../render/character';
 
 type Tab = 'char' | 'outfit' | 'color' | 'chute' | 'emote' | 'wrap';
-interface Card { id: string; name: string; img: string; rarity: number; level: number; on: boolean; pick: () => void; swatch?: string }
+interface Card { id: string; name: string; img: string; rarity: number; level: number; on: boolean; pick: () => void; swatch?: string; section?: string }
 
 const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
 const CHARS: { id: CharKind; name: string; rarity: number; level: number }[] = [
@@ -35,6 +35,8 @@ export class Locker {
   el: HTMLElement;
   private tab: Tab = 'char';
   private pv: Preview | null = null;
+  /** wird nach jeder Auswahl aufgerufen (Klick-Sound) */
+  onPick: (() => void) | null = null;
 
   constructor(private profile: Profile, private onClose: () => void) {
     const d = document.createElement('div');
@@ -88,29 +90,29 @@ export class Locker {
     switch (this.tab) {
       case 'char':
         title = 'Figur';
-        cards = CHARS.map((c) => ({ id: c.id, name: c.name, img: fullBody(c.id, col, plush || c.id === 'jackal' || c.id === 'luchador' ? 'none' : pr.outfit), rarity: c.rarity, level: c.level, on: pr.char === c.id, pick: () => { pr.char = c.id as Profile['char']; this.save(); } }));
+        cards = CHARS.map((c) => ({ id: c.id, name: c.name, img: fullBody(c.id, col, plush || c.id === 'jackal' || c.id === 'luchador' ? 'none' : pr.outfit, null, hairLook({ ...pr, char: c.id as Profile['char'] })), rarity: c.rarity, level: c.level, on: pr.char === c.id, pick: () => { pr.char = c.id as Profile['char']; this.save(); } }));
         break;
       case 'outfit': {
         title = 'Outfit';
         const base: CharKind = plush ? 'man' : pr.char;
         if (plush) extra.innerHTML = '<div class="lk-note">Outfits gibt es für Max und Mia. Der Schakal und der Luchador haben ihr eigenes Kostüm.</div>';
-        cards = OUTFITS.map((o) => ({ id: o.id, name: o.name, img: fullBody(base, col, o.id), rarity: o.rarity, level: o.level, on: pr.outfit === o.id, pick: () => { pr.outfit = o.id; if (plush) pr.char = 'man'; this.save(); } }));
+        cards = OUTFITS.map((o) => ({ id: o.id, name: o.name, img: fullBody(base, col, o.id, null, hairLook({ ...pr, char: base as Profile['char'] })), rarity: o.rarity, level: o.level, on: pr.outfit === o.id, pick: () => { pr.outfit = o.id; if (plush) pr.char = 'man'; this.save(); } }));
         break;
       }
       case 'color':
         title = 'Farbe';
         if (plush) extra.innerHTML = '<div class="lk-note">Die Farbe gilt für Max und Mia (Plüsch-Figuren behalten ihre Farben).</div>';
-        cards = SKINS.map((s) => ({ id: s.id, name: s.name, img: fullBody(plush ? 'man' : pr.char, s.color, plush ? 'none' : pr.outfit), rarity: s.level >= 12 ? 4 : s.level >= 5 ? 3 : s.level >= 2 ? 2 : 1, level: s.level, on: pr.skin === s.id, pick: () => { pr.skin = s.id; this.save(); }, swatch: hex(s.color) }));
+        cards = SKINS.map((s) => ({ id: s.id, name: s.name, img: fullBody(plush ? 'man' : pr.char, s.color, plush ? 'none' : pr.outfit, null, hairLook(plush ? { ...pr, char: 'man' } : pr)), rarity: s.level >= 12 ? 4 : s.level >= 5 ? 3 : s.level >= 2 ? 2 : 1, level: s.level, on: pr.skin === s.id, pick: () => { pr.skin = s.id; this.save(); }, swatch: hex(s.color) }));
         break;
       case 'chute': {
         title = 'Fallschirm';
         const d = pr.chuteDesign;
         // Form + Muster als Bildkarten, darunter Farben, Logo und Text
-        const forms: Card[] = (['round', 'wing'] as const).map((k) => ({ id: k, name: k === 'round' ? 'Rundkappe' : 'Gleitschirm', img: chuteThumb(k, d), rarity: k === 'wing' ? 2 : 1, level: 1, on: pr.chute === k, pick: () => { pr.chute = k; this.save(); } }));
+        const forms: Card[] = (['round', 'wing'] as const).map((k) => ({ id: k, name: k === 'round' ? 'Rundkappe' : 'Gleitschirm', img: chuteThumb(k, d), rarity: k === 'wing' ? 2 : 1, level: 1, on: pr.chute === k, pick: () => { pr.chute = k; this.save(); }, section: 'Form' }));
         // Muster-Vorschau: bei zu ähnlichen Farben mit kräftigen Beispielfarben, damit man das Muster erkennt
         const lum = (n: number) => ((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11;
         const demo = Math.abs(lum(d.color) - lum(d.accent)) < 50 ? { color: 0x3d8cf0, accent: 0xffc93c } : { color: d.color, accent: d.accent };
-        const pats: Card[] = CHUTE_PATTERNS.map((p) => ({ id: p.id, name: p.name, img: chuteThumb(pr.chute, { ...d, ...demo, pattern: p.id, logo: 'none', text: '' }), rarity: p.level >= 13 ? 5 : p.level >= 8 ? 4 : p.level >= 4 ? 3 : p.level >= 2 ? 2 : 1, level: p.level, on: (d.pattern ?? 'bahnen') === p.id, pick: () => { d.pattern = p.id as ChutePattern; this.save(); } }));
+        const pats: Card[] = CHUTE_PATTERNS.map((p) => ({ id: p.id, name: p.name, img: chuteThumb(pr.chute, { ...d, ...demo, pattern: p.id, logo: 'none', text: '' }), rarity: p.level >= 13 ? 5 : p.level >= 8 ? 4 : p.level >= 4 ? 3 : p.level >= 2 ? 2 : 1, level: p.level, on: (d.pattern ?? 'bahnen') === p.id, pick: () => { d.pattern = p.id as ChutePattern; this.save(); }, section: 'Muster' }));
         cards = [...forms, ...pats];
         extra.innerHTML = `
           <div class="lk-row"><span>Farbe</span><div class="lk-sw" data-k="color">${CHUTE_COLORS.map((c) => `<button style="--c:${hex(c)}" data-c="${c}" class="${d.color === c ? 'on' : ''}" aria-label="Farbe"></button>`).join('')}</div></div>
@@ -129,7 +131,7 @@ export class Locker {
       case 'emote':
         title = 'Sieges-Emote';
         extra.innerHTML = '<div class="lk-note">Das macht deine Figur auf dem Podest, wenn du gewinnst.</div>';
-        cards = EMOTES.map((e) => ({ id: e.id, name: e.name, img: fullBody(pr.char, col, plush ? 'none' : pr.outfit, e.id), rarity: e.rarity, level: e.level, on: pr.emote === e.id, pick: () => { pr.emote = e.id; this.save(); } }));
+        cards = EMOTES.map((e) => ({ id: e.id, name: e.name, img: fullBody(pr.char, col, plush ? 'none' : pr.outfit, e.id, hairLook(pr)), rarity: e.rarity, level: e.level, on: pr.emote === e.id, pick: () => { pr.emote = e.id; this.save(); } }));
         break;
       case 'wrap':
         title = 'Waffenlackierung';
@@ -148,7 +150,15 @@ export class Locker {
     const grid = this.el.querySelector('.lk-grid') as HTMLElement;
     grid.classList.toggle('wide', this.tab === 'wrap');
     grid.innerHTML = '';
-    for (const c of cards) {
+    let sec = '';
+    cards.forEach((c, i) => {
+      if (c.section && c.section !== sec) {
+        sec = c.section;
+        const h = document.createElement('div');
+        h.className = 'lk-sec';
+        h.textContent = sec;
+        grid.append(h);
+      }
       const locked = lvl < c.level;
       const b = document.createElement('button');
       b.className = 'lk-card' + (c.on ? ' on' : '') + (locked ? ' locked' : '');
@@ -156,9 +166,10 @@ export class Locker {
       b.innerHTML = `<img alt="" src="${c.img}"><span class="lk-n"></span>${locked ? `<span class="lk-lock"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3h1v11H6V10zm2 0h6V7a3 3 0 0 0-6 0z"/></svg>Level ${c.level}</span>` : ''}${c.on ? '<span class="lk-check">✓</span>' : ''}`;
       b.querySelector('.lk-n')!.textContent = c.name;
       b.title = locked ? `${c.name}: ab Level ${c.level}` : c.name;
-      if (!locked) b.addEventListener('click', c.pick);
+      if (!locked) b.addEventListener('click', () => { c.pick(); this.onPick?.(); });
+      b.style.animationDelay = `${Math.min(i, 14) * 22}ms`;
       grid.append(b);
-    }
+    });
     this.updatePreview();
   }
 
@@ -166,6 +177,7 @@ export class Locker {
     const pr = this.profile;
     const plush = pr.char === 'jackal' || pr.char === 'luchador';
     this.pv?.set(pr.char, this.color(), pr.chute, this.tab === 'chute', plush ? 'none' : pr.outfit, pr.chuteDesign, {
+      ...hairLook(pr),
       emote: this.tab === 'emote' ? pr.emote : null,
       gun: this.tab === 'wrap' ? { id: 'rifle', tier: 3, wrap: (pr.wrap ?? 'none') as WrapId } : null,
     });

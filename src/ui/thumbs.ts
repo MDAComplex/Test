@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildCharacter, buildChute, makeToon, animateRig, CharKind, ChuteKind, Outfit } from '../render/character';
+import { buildCharacter, buildChute, makeToon, animateRig, CharKind, ChuteKind, Outfit, HairStyle } from '../render/character';
 import { animateEmote, EmoteId } from '../render/emotes';
 import { plushData } from '../render/plush';
 import type { ChuteDesign } from '../chute';
@@ -36,13 +36,13 @@ function snap(obj: THREE.Object3D, cam: THREE.Camera, key: string, keep: boolean
 }
 
 /** ganze Figur von schräg vorne, optional in einer Emote-Pose */
-export function fullBody(kind: CharKind, color: number, outfit: Outfit = 'none', emote: EmoteId | null = null): string {
-  const key = ['body', kind, color, outfit, emote].join('|');
+export function fullBody(kind: CharKind, color: number, outfit: Outfit = 'none', emote: EmoteId | null = null, hl: { hair?: HairStyle; hairColor?: number } = {}): string {
+  const key = ['body', kind, color, outfit, emote, hl.hair, hl.hairColor].join('|');
   const hit = cache.get(key);
   if (hit) return hit;
   try {
     if (!gl) setup();
-    const rig = buildCharacter({ kind, shirt: color, seed: 3, gradient, toon, outfit });
+    const rig = buildCharacter({ kind, shirt: color, seed: 3, gradient, toon, outfit, ...hl });
     rig.body.rotation.y = -Math.PI / 2 + 0.45;
     if (emote) animateEmote(rig, emote, emote === 'huepfen' ? 0.5 : 0.35);
     else animateRig(rig, { phase: 0, amp: 0, aim: 0, twoHanded: false, weapon: 'fists', reload: 0, time: 0.3, falling: false });

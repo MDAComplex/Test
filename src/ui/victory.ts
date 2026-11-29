@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { buildCharacter, makeToon, CharKind, Outfit } from '../render/character';
+import { buildCharacter, makeToon, CharKind, Outfit, HairStyle } from '../render/character';
 import { animateEmote, EmoteId } from '../render/emotes';
 
-export interface WinChar { kind: CharKind; color: number; outfit: Outfit; emote: EmoteId; name: string; seed: number }
+export interface WinChar { kind: CharKind; color: number; outfit: Outfit; emote: EmoteId; name: string; seed: number; hair?: HairStyle; hairColor?: number }
 
 /** Sieges-Szene: Podest mit den Gewinnern, die ihr Emote in Schleife zeigen (eigener kleiner Renderer im Siegesfenster) */
 export class Victory {
@@ -51,7 +51,7 @@ export class Victory {
     this.rigs = [];
     const n = chars.length, gap = n > 2 ? 1.65 : 2.1;
     chars.forEach((c, i) => {
-      const rig = buildCharacter({ kind: c.kind, shirt: c.color, seed: c.seed, gradient: this.gradient, toon: this.toon, outfit: c.outfit });
+      const rig = buildCharacter({ kind: c.kind, shirt: c.color, seed: c.seed, gradient: this.gradient, toon: this.toon, outfit: c.outfit, hair: c.hair, hairColor: c.hairColor });
       rig.body.position.set((i - (n - 1) / 2) * gap, 0.38, (n > 1 && (i === 0 || i === n - 1)) ? -0.25 : 0);
       rig.body.rotation.y = -Math.PI / 2 + (i - (n - 1) / 2) * -0.12;
       rig.body.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = true; });

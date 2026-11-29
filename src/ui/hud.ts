@@ -16,7 +16,7 @@ import type { WrapId } from '../wraps';
 import { EMOTES, EmoteId } from '../render/emotes';
 import { ANIM } from '../render/character';
 import { CHUTE_COLORS, CHUTE_LOGOS } from '../chute';
-import { Profile, loadProfile, saveProfile, levelInfo, SKINS, skinColor, taskText, awardRound, RoundReward } from '../profile';
+import { Profile, loadProfile, saveProfile, levelInfo, SKINS, skinColor, hairLook, taskText, awardRound, RoundReward } from '../profile';
 
 const $ = <T extends HTMLElement>(html: string) => {
   const d = document.createElement('div');
@@ -483,7 +483,7 @@ export class Hud {
   refreshLook() { this.renderProfile(); this.lockerUi.refresh(); }
 
   get playerColor() { return skinColor(this.profile); }
-  get playerLook() { return { char: this.profile.char, chute: this.profile.chute, outfit: this.profile.outfit, design: { ...this.profile.chuteDesign }, wrap: this.profile.wrap as WrapId }; }
+  get playerLook() { return { char: this.profile.char, chute: this.profile.chute, outfit: this.profile.outfit, design: { ...this.profile.chuteDesign }, wrap: this.profile.wrap as WrapId, ...hairLook(this.profile) }; }
 
   private openLocker() {
     this.menu.classList.add('hidden');
@@ -514,8 +514,8 @@ export class Hud {
     (this.menu.querySelector('.xpbar i') as HTMLElement).style.width = `${(li.into / li.need) * 100}%`;
     this.menu.querySelector('.xptext')!.textContent = `${li.into} / ${li.need} XP`;
     const cd = pr.chuteDesign;
-    this.lobbyPv?.set(pr.char, skinColor(pr), pr.chute, false, pr.outfit, cd);
-    (this.menu.querySelector('.lb-av') as HTMLImageElement).src = portrait(pr.char, skinColor(pr), 3, pr.outfit ?? 'none');
+    this.lobbyPv?.set(pr.char, skinColor(pr), pr.chute, false, pr.outfit, cd, hairLook(pr));
+    (this.menu.querySelector('.lb-av') as HTMLImageElement).src = portrait(pr.char, skinColor(pr), 3, pr.outfit ?? 'none', hairLook(pr));
     const tl = this.menu.querySelector('.tasks')!;
     tl.innerHTML = '';
     for (const t of pr.daily.tasks) {
@@ -845,7 +845,7 @@ export class Hud {
     const mates = solo ? [] : g.teammates(g.player);
     const team = [...mates.slice(0, Math.ceil(mates.length / 2)), g.player, ...mates.slice(Math.ceil(mates.length / 2))];
     const chars = team.map((f) => ({
-      kind: f.look.char, color: f.color, outfit: f.look.outfit ?? 'none', seed: f.id * 7 + 3, name: f.isPlayer ? 'Du' : f.name,
+      kind: f.look.char, color: f.color, outfit: f.look.outfit ?? 'none', seed: f.id * 7 + 3, name: f.isPlayer ? 'Du' : f.name, hair: f.look.hair, hairColor: f.look.hairColor,
       emote: (f.isPlayer ? this.profile.emote : basic[(f.id * 7) % basic.length]) as EmoteId,
     }));
     if (!this.victory) this.victory = new Victory(this.winEl.querySelector('.win-cv') as HTMLCanvasElement);

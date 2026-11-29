@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { ChuteDesign, WHITE_CHUTE } from '../chute';
-import { buildCharacter, buildChute, animateRig, makeToon, CharKind, ChuteKind, Outfit } from '../render/character';
+import { buildCharacter, buildChute, animateRig, makeToon, CharKind, ChuteKind, Outfit, HairStyle } from '../render/character';
 import { animateEmote, EmoteId } from '../render/emotes';
 import { buildGun } from '../render/guns';
 import type { WeaponId } from '../weapons';
 import type { WrapId } from '../wraps';
 
-export interface PreviewExtra { emote?: EmoteId | null; gun?: { id: WeaponId; tier: number; wrap: WrapId } | null }
+export interface PreviewExtra { emote?: EmoteId | null; gun?: { id: WeaponId; tier: number; wrap: WrapId } | null; hair?: HairStyle; hairColor?: number }
 
 /** kleine 3D-Vorschau der eigenen Figur im Spind (eigener Renderer, nur solange offen) */
 export class Preview {
@@ -34,11 +34,41 @@ export class Preview {
     const sun = new THREE.DirectionalLight(0xfff3dc, 2.4);
     sun.position.set(3, 6, 4);
     this.scene.add(sun, this.holder);
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(1.6, 40), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18 }));
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = 0.01;
-    if (!lobby) this.scene.add(ground);
+    // leuchtendes Podest direkt unter den Füßen (kein Schatten): flache Scheibe mit goldenem Rand und weichem Schein
+    const pod = new THREE.Group();
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.76, 0.1, 64), new THREE.MeshToonMaterial({ color: 0x24324f, gradientMap: this.gradient }));
+    top.position.y = -0.05;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.74, 0.022, 10, 72), new THREE.MeshBasicMaterial({ color: 0xffd76a }));
+    rim.rotation.x = Math.PI / 2;
+    const glowTex = (() => {
+      const c = document.createElement('canvas'); c.width = c.height = 128;
+      const g = c.getContext('2d')!, gr = g.createRadialGradient(64, 64, 34, 64, 64, 64);
+      gr.addColorStop(0, 'rgba(255,214,100,0)'); gr.addColorStop(0.62, 'rgba(255,214,100,0.55)'); gr.addColorStop(1, 'rgba(255,214,100,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+      return new THREE.CanvasTexture(c);
+    })();
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 2.3), new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    glow.rotation.x = -Math.PI / 2;
+    glow.position.y = 0.005;
+    pod.add(top, rim, glow);
+    this.podGlow = glow;
+    this.scene.add(pod);
+    // Spind: Figur mit Finger oder Maus drehen
+    if (!lobby) {
+      let down = false, lx = 0;
+      canvas.style.touchAction = 'none';
+      canvas.style.cursor = 'grab';
+      canvas.addEventListener('pointerdown', (e) => { down = true; lx = e.clientX; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; });
+      canvas.addEventListener('pointermove', (e) => { if (!down) return; this.yawVel = (e.clientX - lx) * 0.012; this.yaw += this.yawVel; lx = e.clientX; });
+      const up = () => { down = false; canvas.style.cursor = 'grab'; };
+      canvas.addEventListener('pointerup', up);
+      canvas.addEventListener('pointercancel', up);
+    }
   }
+  /** Drehung durch Ziehen (mit sanftem Auslaufen) */
+  private yaw = 0;
+  private podGlow: THREE.Mesh | null = null;
+  private yawVel = 0;
 
   private extra: PreviewExtra = {};
   set(kind: CharKind, color: number, chute: ChuteKind, showChute: boolean, outfit: Outfit = 'none', design: ChuteDesign = WHITE_CHUTE, extra: PreviewExtra = {}) {
@@ -46,7 +76,7 @@ export class Preview {
     this.disposables.forEach((d) => d.dispose());
     this.disposables = [];
     this.holder.clear();
-    this.rig = buildCharacter({ kind, shirt: color, seed: 11, gradient: this.gradient, toon: this.toon, outfit });
+    this.rig = buildCharacter({ kind, shirt: color, seed: 11, gradient: this.gradient, toon: this.toon, outfit, hair: extra.hair, hairColor: extra.hairColor });
     this.holder.add(this.rig.body);
     this.disposables.push(...this.rig.mats);
     const c = buildChute(chute, design, this.gradient, new THREE.LineBasicMaterial({ color: 0x4a4a4a }));
@@ -79,13 +109,29 @@ export class Preview {
   start() {
     const loop = () => {
       this.t += 1 / 60;
-      // Lobby: steht und dreht sich nur leicht hin und her, sonst langsam rundherum
-      this.holder.rotation.y = this.lobby ? Math.sin(this.t * 0.45) * 0.45 - 0.15 : this.t * 0.6;
+      // Lobby: steht ruhig, kaum Bewegung; Spind: schaut nach vorne (leicht schräg), drehbar per Ziehen
+      // Podest-Schein atmet ganz leicht
+      if (this.podGlow) (this.podGlow.material as THREE.MeshBasicMaterial).opacity = 0.8 + Math.sin(this.t * 1.2) * 0.2;
+      if (this.lobby) this.holder.rotation.y = Math.sin(this.t * 0.25) * 0.08 - 0.12;
+      else {
+        this.yawVel *= 0.92;
+        this.yaw += this.yawVel * 0.5;
+        this.holder.rotation.y = -0.55 + this.yaw;
+      }
       if (this.canvas.clientWidth && (this.canvas.width !== Math.round(this.canvas.clientWidth * this.renderer.getPixelRatio()))) this.resize();
       if (this.rig) {
         this.rig.head.rotation.set(0, 0, 0);
         if (this.extra.emote && !this.showChute) animateEmote(this.rig, this.extra.emote, this.t);
-        else animateRig(this.rig, { phase: this.t * 4, amp: 0, aim: 0, twoHanded: !!this.extra.gun && this.extra.gun.id !== 'pistol', weapon: this.extra.gun?.id ?? 'fists', reload: 0, time: this.t, falling: this.showChute });
+        else {
+          animateRig(this.rig, { phase: this.t * 4, amp: 0, aim: 0, twoHanded: !!this.extra.gun && this.extra.gun.id !== 'pistol', weapon: this.extra.gun?.id ?? 'fists', reload: 0, time: this.t, falling: this.showChute });
+          if (!this.showChute) {
+            // ruhiges Atmen und ab und zu ein kleiner Blick zur Seite
+            const br = Math.sin(this.t * 1.7);
+            this.rig.torso.scale.set(1 + br * 0.008, 1 + br * 0.014, 1 + br * 0.008);
+            this.rig.head.rotation.y = Math.sin(this.t * 0.31) * Math.max(0, Math.sin(this.t * 0.13)) * 0.22;
+            this.rig.head.rotation.z = Math.sin(this.t * 1.7 + 0.6) * 0.012;
+          }
+        }
       }
       this.renderer.render(this.scene, this.camera);
       this.raf = requestAnimationFrame(loop);
