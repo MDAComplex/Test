@@ -1,0 +1,18 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Zone Rush</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif;user-select:none;-webkit-app-region:drag}
+body{background:radial-gradient(ellipse at 50% 30%,#2b6fc0,#0f2240 70%);display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff}
+img{width:150px;height:150px;animation:pop .7s cubic-bezier(.2,1.6,.4,1) both;filter:drop-shadow(0 10px 20px rgba(0,0,0,.45))}
+h1{margin:14px 0 2px;font-size:38px;font-weight:900;letter-spacing:1px;color:#ffd23f;-webkit-text-stroke:2px #7a3f00;text-shadow:0 4px 0 #b86b00}
+p{margin:0 0 18px;opacity:.8;font-size:14px}
+.bar{width:300px;height:10px;border-radius:99px;background:rgba(255,255,255,.15);overflow:hidden}
+.bar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#ffd23f,#ff9d2e);animation:load 2.4s ease-in-out forwards}
+.tip{margin-top:12px;font-size:12px;opacity:.7;height:16px}
+@keyframes pop{from{transform:scale(.4);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes load{0%{width:0}60%{width:70%}100%{width:100%}}
+</style></head><body>
+<img src="logo.png" alt=""><h1>ZONE RUSH</h1><p>Battle Royale</p>
+<div class="bar"><i></i></div><div class="tip" id="t">Insel wird geladen …</div>
+<script>
+const tips=['Insel wird geladen …','Fallschirme werden gepackt …','Truhen werden gefüllt …','Die Zone zieht auf …'];let i=0;setInterval(()=>{i=(i+1)%tips.length;document.getElementById('t').textContent=tips[i];},600);
+</script></body></html>
