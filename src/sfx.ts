@@ -83,7 +83,7 @@ export class Sfx {
   // ---------- gewählte Effekte (berechnet, einmal zwischengespeichert) ----------
   private fxBufs = new Map<string, AudioBuffer>();
   private static readonly FX: Record<string, [FxKind, FxVar, number]> = {
-    hit: ['hit', 'C', 0.5], kill: ['kill', 'B', 0.7], shield: ['shield', 'A', 0.45], medkit: ['medkit', 'B', 0.55],
+    shield: ['shield', 'A', 0.45], medkit: ['medkit', 'B', 0.55],
     weapon: ['weapon', 'A', 0.6], mateDown: ['mateDown', 'A', 0.7], confetti: ['confetti', 'A', 0.7],
   };
   private fx(name: string) {
@@ -120,33 +120,6 @@ export class Sfx {
   zoneWarn() { if (this.ok()) this.tone(520, 380, 0.18, 0.12, 'square'); }
   incoming() { if (this.ok()) { this.tone(700, 1050, 0.25, 0.15, 'triangle'); setTimeout(() => this.ctx && this.enabled && this.tone(1050, 1400, 0.25, 0.15, 'triangle'), 180); } }
   reload() { if (this.ok()) { this.burst(2200, 3, 0.05, 0.12, 'bandpass'); setTimeout(() => this.ctx && this.enabled && this.burst(1600, 3, 0.06, 0.14, 'bandpass'), 220); } }
-  private hum: { o: OscillatorNode; g: GainNode } | null = null;
-  /** Brummen des Flugzeugs (0 = aus) */
-  planeHum(level: number) {
-    if (!this.ctx || !this.master) return;
-    const c = this.ctx;
-    if (!this.hum && level > 0 && this.enabled) {
-      const o = c.createOscillator();
-      o.type = 'sawtooth';
-      o.frequency.value = 62;
-      const f = c.createBiquadFilter();
-      f.type = 'lowpass';
-      f.frequency.value = 260;
-      const g = c.createGain();
-      g.gain.value = 0;
-      o.connect(f).connect(g).connect(this.master);
-      o.start();
-      this.hum = { o, g };
-    }
-    if (this.hum) {
-      this.hum.g.gain.setTargetAtTime(this.enabled ? level * 0.12 : 0, c.currentTime, 0.2);
-      if (level <= 0) {
-        const h = this.hum;
-        this.hum = null;
-        setTimeout(() => { try { h.o.stop(); } catch { /* schon gestoppt */ } }, 800);
-      }
-    }
-  }
   private windN: { src: AudioBufferSourceNode; f: BiquadFilterNode; g: GainNode; lfo: OscillatorNode } | null = null;
   /** Fahrtwind: level 0..1, bright 0..1 (Freifall hell und laut, am Schirm dumpf und leise) */
   wind(level: number, bright: number) {

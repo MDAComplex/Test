@@ -1,4 +1,4 @@
-import { WORLD, FIGHTER_COUNT, FIGHTER_R, PLAYER_SPEED, BOT_SPEED, PLANE_Z, FALL_SPEED, PLANE_TIME } from '../config';
+import { WORLD, FIGHTER_COUNT, FIGHTER_R, PLAYER_SPEED, BOT_SPEED, PLANE_Z, PLANE_TIME } from '../config';
 import { WEAPONS, WeaponId, WeaponDef, parseWeapon, wKind, weaponScore, rollRarity, CHEST_RARITY, CRATE_RARITY, RARITY_NAMES, AMMO, AMMO_TYPES, AmmoType, ammoOf, GunId, AMMO_OF } from '../weapons';
 import { MapData, LootKind, Obs, House, isLand, ISLAND, clampToLand, landRadius } from '../mapgen';
 import { botNames, BODY_COLORS, PLAYER_COLOR } from '../names';
@@ -1206,15 +1206,6 @@ export class Game {
     f.reloadUntil = now + f.weapon.reload;
   }
 
-  startHeal(f: Fighter, now: number) {
-    if (f.healUntil || f.hp >= 100 || (f.medkits <= 0 && f.bigmeds <= 0)) return;
-    // großes Medikit bei viel Schaden, sonst kleines
-    const big = f.bigmeds > 0 && (f.hp <= 45 || f.medkits <= 0);
-    if (big) { f.bigmeds--; f.healAmt = 70; f.healTotal = 3000; }
-    else { f.medkits--; f.healAmt = 30; f.healTotal = 1600; }
-    f.healUntil = now + f.healTotal;
-  }
-
   private updateBullets(dt: number) {
     for (const b of this.bullets) {
       const dx = b.vx * dt, dy = b.vy * dt;
@@ -1548,12 +1539,6 @@ export class Game {
       f.holdAim = Math.atan2(d.ny, d.nx);
     }
     return f.holdHouse === hi ? { x: f.holdX, y: f.holdY } : null;
-  }
-
-  safeCircle(now: number): Circle {
-    if (this.zoneState === 'shrink') return this.zoneNext;
-    if (this.zoneState === 'wait' && PHASES[this.phase].wait - (now - this.phaseStart) < 12000) return this.zoneNext;
-    return this.zoneCur;
   }
 
   private think(f: Fighter, now: number) {

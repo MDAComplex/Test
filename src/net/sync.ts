@@ -54,6 +54,7 @@ export function buildSnap(g: Game, full: boolean): NetSnap {
   for (const f of g.fighters) {
     const close = f === me || near(f.x, f.y, 1700) || f.phase !== 'ground';
     if (!close && !full) { if (f.alive) fs.push([f.id, r1(f.x), r1(f.y), flags(f)]); continue; }
+    if (!f.alive && !close && !full) continue;
     const t = WIDS.indexOf(f.weapon.id);
     fs.push([f.id, r1(f.x), r1(f.y), r1(f.z), Math.round(f.aim * 100), r1(f.hp), r1(f.armor), PH.indexOf(f.phase), flags(f), t, f.weapon.tier, f.mag, f.ammo, r1(f.vx), r1(f.vy), f.kills, r1(f.downHp), f.healUntil ? 1 : 0]);
   }
@@ -176,7 +177,9 @@ export function unpackEvent(g: Game, w: Wire): GameEvent | null {
     }
     case 'hit': e.byPlayer = e.by === me; break;
     case 'damage': e.byPlayer = e.by === me; e.toPlayer = e.f === me; break;
-    case 'kill': e.mine = e.by === me && e.f !== me; e.me = e.f === me; break;
+    case 'kill': { e.mine = e.by === me && e.f !== me; e.me = e.f === me; const f = e.f as Fighter; f.alive = false; f.downed = false; f.hp = 0; break; }
+    case 'down': (e.f as Fighter).downed = true; break;
+    case 'revive': (e.f as Fighter).downed = false; break;
     case 'gameover': {
       const r = w.result as { win: boolean; place: number; teams: number; time: number };
       e.result = { ...r, kills: me.kills };

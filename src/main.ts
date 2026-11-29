@@ -45,6 +45,7 @@ online.onData = (raw) => {
     case 'ev': if (game?.remoteView) netEvents.push(...(d.e as Record<string, unknown>[])); break;
     case 'in': if (game?.remote) applyInput(game, d as never); break;
     case 'end': if (game?.remoteView) { showMenu(); hud.notice('Der Gastgeber hat die Runde beendet'); } break;
+    case 'leave': if (game?.remote) { game.remote.f.isPlayer = false; game.remote = null; hud.notice('Dein Freund hat die Runde verlassen. Ein Bot übernimmt.'); } break;
   }
 };
 hud.onOnlineChange = () => { if (!online.role) hud.netPeer = null; };
@@ -63,6 +64,7 @@ function startGuest(init: NetInit & { tod: number }) {
 
 function showMenu() {
   if (online.role === 'host' && online.connected && game) online.send({ t: 'end' });
+  if (online.role === 'guest' && online.connected && game?.remoteView && !game.over) online.send({ t: 'leave' });
   game = null;
   const g = new Game(generateMap(Math.floor(Math.random() * 1e9)));
   menuMap = g.map;

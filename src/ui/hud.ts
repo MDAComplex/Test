@@ -2,27 +2,25 @@ import { WORLD, FIGHTER_COUNT, PLANE_TIME } from '../config';
 import { coastPolygon, BEACH_W, ISLETS, PIERS, ISLAND, landRadius } from '../mapgen';
 import type { AmbKind } from '../ambience';
 import { CHUTE_Z } from '../sim/game';
-import { Game, Fighter, GameEvent, GameResult, lootLabel, isContainer } from '../sim/game';
+import { Game, Fighter, GameEvent, GameResult, isContainer } from '../sim/game';
 import { Renderer } from '../render/renderer';
 import { loadStats } from '../storage';
 import { Settings, loadSettings, saveSettings } from '../settings';
 import { Sfx } from '../sfx';
-import { WEAPONS, TIER_COLORS, WeaponId, parseWeapon, RARITY_NAMES, AMMO, ammoOf } from '../weapons';
+import { TIER_COLORS, parseWeapon, RARITY_NAMES, AMMO, ammoOf } from '../weapons';
 import { Preview } from './preview';
 import { portrait, gunIcon } from './portrait';
 import { Victory } from './victory';
 import { Locker } from './locker';
 import { PassScreen, ProfileScreen } from './progress';
 import { BANNERS, FRAMES, passInfo, PASS_TIERS, weeklyText } from '../pass';
-import { fullBody } from './thumbs';
 import { botNames, BODY_COLORS } from '../names';
 import type { Online } from '../net/online';
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 import type { WrapId } from '../wraps';
 import { EMOTES, EmoteId } from '../render/emotes';
 import { ANIM } from '../render/character';
-import { CHUTE_COLORS, CHUTE_LOGOS } from '../chute';
-import { Profile, loadProfile, saveProfile, levelInfo, SKINS, skinColor, hairLook, taskText, awardRound, RoundReward } from '../profile';
+import { Profile, loadProfile, saveProfile, levelInfo, skinColor, hairLook, taskText, awardRound, RoundReward } from '../profile';
 
 const $ = <T extends HTMLElement>(html: string) => {
   const d = document.createElement('div');
@@ -91,7 +89,6 @@ export class Hud {
   online: Online | null = null;
   netPeer: { name: string; color: number; look: Fighter['look'] } | null = null;
   onOnlineChange: () => void = () => {};
-  private preview: Preview | null = null;
   private lobbyPv: Preview | null = null;
   private winEl!: HTMLElement;
   private victory: Victory | null = null;
@@ -102,8 +99,6 @@ export class Hud {
   private lastTick = -1;
   private wIconKey = '';
   private curPlace = '';
-  private placeTimer = 0;
-  private previewChute = false;
   private dirsLayer: HTMLElement;
   private stickMax = 55;
   private teamRows: { f: Fighter; row: HTMLElement; bar: HTMLElement; ar: HTMLElement }[] = [];

@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { buildAmmo } from './ammo';
 import type { AmmoType } from '../weapons';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { S, WORLD, PLANE_Z, PLANE_TIME } from '../config';
+import { S, WORLD } from '../config';
 import { Game, Fighter, GameEvent, Loot, Bullet, Obstacle, Airdrop, isContainer } from '../sim/game';
 import { WEAPONS, TIER_COLORS, WeaponId, parseWeapon } from '../weapons';
-import { CHUTE_Z, DROP_Z, FREE_BACK } from '../sim/game';
+import { CHUTE_Z, DROP_Z } from '../sim/game';
 import { buildGun } from './guns';
 import { buildItem } from './items';
 import type { WrapId } from '../wraps';
@@ -14,7 +14,7 @@ import { buildGround } from './ground';
 import { buildProps } from './props';
 import { WHITE_CHUTE } from '../chute';
 import { TRAILS } from '../pass';
-import { ANIM, buildCharacter, buildChute, animateRig, poseLying, poseCrawl, poseDeath, capturePose, makeToon, Rig, PoseSnap, DeathKind } from './character';
+import { ANIM, buildCharacter, buildChute, animateRig, poseCrawl, poseDeath, capturePose, makeToon, Rig, PoseSnap, DeathKind } from './character';
 
 const W = WORLD * S;
 const WALL_H = 2.1;
@@ -179,7 +179,6 @@ export class Renderer {
   private canopies: FadeView[] = [];
   private bushes: FadeView[] = [];
   private houses: HouseView[] = [];
-  private ponds: THREE.Mesh[] = [];
   private zoneMat!: THREE.ShaderMaterial;
   private wallMat!: THREE.ShaderMaterial;
   private waterMat!: THREE.ShaderMaterial;
@@ -187,7 +186,6 @@ export class Renderer {
   private aimMat!: THREE.ShaderMaterial;
   private aimLine!: THREE.Mesh;
   private zoneWall!: THREE.Mesh;
-  private contrailT = 0;
   private playerRing!: THREE.Mesh;
   /** Ich-Perspektive: von außen gesetzt (Blick + aktiv) */
   fpp = { on: false, yaw: 0, pitch: 0 };
@@ -483,7 +481,6 @@ export class Renderer {
   }
   private snowLip = new THREE.CapsuleGeometry(0.22, 1, 4, 8).scale(1, 1 / 1.44, 1);
   private canopyGeo = mergeGeometries([new THREE.IcosahedronGeometry(1, 1).scale(2.1, 1.7, 2.1).translate(0, 3.2, 0), new THREE.IcosahedronGeometry(1, 1).scale(1.4, 1.2, 1.4).translate(0.3, 4.3, -0.25)])!;
-  private archGeo = new THREE.CylinderGeometry(1, 1, 1, 16, 1, false, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI);
   private firGeo = mergeGeometries([0, 1, 2].map((i) => new THREE.ConeGeometry(2.2 - i * 0.55, 2.4, 8).translate(0, 2.0 + i * 1.45, 0).toNonIndexed()))!;
   private firSnow = mergeGeometries([0, 1, 2].map((i) => new THREE.ConeGeometry((2.2 - i * 0.55) * 0.62, 1.0, 8).translate(0, 2.0 + i * 1.45 + 0.75, 0).toNonIndexed()))!;
   private cactusGeo = mergeGeometries([
@@ -504,7 +501,6 @@ export class Renderer {
   private propAnims: ((t: number, dt: number) => void)[] = [];
   /** Darstellung der Zone (0 = bisher, 1 = Sturm violett, 2 = dunkel gestreift, 3 = Warnrot) */
   zoneMode = 0;
-  setZoneMode(m: number) { this.zoneMode = m; if (this.zoneMat) this.zoneMat.uniforms.uMode.value = m; }
   private propRoofs: { mesh: THREE.Object3D; x: number; y: number; w: number; h: number }[] = [];
   // Wetter je Biom (Schnee, Blüten) und Fußspuren im Schnee
   private weather: { pts: THREE.Points; mat: THREE.PointsMaterial; vel: Float32Array; kind: string; a: number } | null = null;
@@ -742,13 +738,6 @@ export class Renderer {
     const item = new THREE.Group();
     item.position.y = 0.95;
     item.scale.setScalar(1.45);
-    const box = (mat: THREE.Material, sx: number, sy: number, sz: number, x = 0, y = 0, z = 0) => {
-      const m = new THREE.Mesh(this.g.box, mat);
-      m.scale.set(sx, sy, sz);
-      m.position.set(x, y, z);
-      m.castShadow = true;
-      item.add(m);
-    };
     if (l.kind.startsWith('w:')) {
       const w = parseWeapon(l.kind);
       const g = this.makeGun(w.id, w.tier);
@@ -775,25 +764,6 @@ export class Renderer {
   private lootTier(k: LootKind) {
     if (k.startsWith('w:')) return parseWeapon(k).tier;
     return k === 'armor' ? 3 : k === 'armor25' ? 2 : k === 'bigmed' ? 3 : k === 'medkit' ? 2 : 1;
-  }
-
-  /** Kiste / Truhe / Versorgungspaket mit aufklappbarem Deckel */
-  private chestTex: THREE.CanvasTexture | null = null;
-  private chestMat(): THREE.MeshToonMaterial {
-    if (!this.chestTex) {
-      this.chestTex = canvasTexture(128, 128, (c) => {
-        c.fillStyle = '#a8703c';
-        c.fillRect(0, 0, 128, 128);
-        c.strokeStyle = '#7f5129';
-        c.lineWidth = 4;
-        for (let y = 0; y <= 128; y += 32) { c.beginPath(); c.moveTo(0, y); c.lineTo(128, y); c.stroke(); }
-        c.strokeStyle = 'rgba(255,255,255,0.08)';
-        c.lineWidth = 2;
-        for (let y = 8; y < 128; y += 32) { c.beginPath(); c.moveTo(6, y); c.lineTo(122, y); c.stroke(); }
-      });
-    }
-    if (!this.m.chestWood) this.m.chestWood = new THREE.MeshToonMaterial({ map: this.chestTex, gradientMap: this.gradient });
-    return this.m.chestWood as THREE.MeshToonMaterial;
   }
 
   /** Truhe / Versorgungspaket (Kiste nur noch als Fallback) mit aufklappbarem Deckel */
@@ -887,7 +857,6 @@ export class Renderer {
     this.bushes = [];
     this.houses = [];
     this.houseExtras = [];
-    this.ponds = [];
     this.progMesh = null;
     this.progTrack = null;
     this.reloadMesh = null;
@@ -897,6 +866,8 @@ export class Renderer {
 
     const world = new THREE.Group();
     this.world = world;
+    // Rauchwolken der letzten Runde freigeben (sonst wächst der Speicher mit jeder Runde)
+    for (const t of this.trailPool) (t.s.material as THREE.Material).dispose();
     this.trailPool = [];
     this.scene.add(world);
     const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, parent: THREE.Object3D = world, cast = true) => {
@@ -1296,7 +1267,6 @@ export class Renderer {
         this.doorLights.push(fl, gl);
       }
     }
-
 
     // statische Objekte werden pro Material zu einem einzigen Mesh zusammengefasst (weniger Draw-Calls)
     const staticParts = new Map<THREE.Material, THREE.BufferGeometry[]>();
@@ -2176,7 +2146,6 @@ export class Renderer {
     this.zoneWall.position.set(zc.x * S, 5, zc.y * S);
     this.zoneWall.scale.set(Math.max(0.01, zc.r * S), 1, Math.max(0.01, zc.r * S));
 
-
     for (const f of this.propAnims) f(this.time, dt);
     // offene Container: Dach weg, wenn der Spieler drin steht
     for (const r of this.propRoofs) r.mesh.visible = !(p.alive && p.phase === 'ground' && Math.abs(p.x - r.x) < r.w / 2 && Math.abs(p.y - r.y) < r.h / 2);
@@ -2727,46 +2696,6 @@ export class Renderer {
     if (this.playerRing) this.playerRing.visible = false;
     if (this.aimLine) this.aimLine.visible = false;
     this.renderer.render(this.scene, this.camera);
-  }
-
-  /** Karte als echtes Foto der Welt von oben (orthografisch), N x N Pixel */
-  snapshotMap(N = 2048): HTMLCanvasElement {
-    const cam = new THREE.OrthographicCamera(-W / 2, W / 2, W / 2, -W / 2, 1, 600);
-    cam.position.set(W / 2, 400, W / 2); cam.up.set(0, 0, -1); cam.lookAt(W / 2, 0, W / 2);
-    const rt = new THREE.WebGLRenderTarget(N, N, { samples: 4 });
-    const hid: THREE.Object3D[] = [];
-    for (const v of this.fighterViews.values()) if (v.root.visible) { v.root.visible = false; hid.push(v.root); }
-    for (const v of this.lootViews.values()) if (v.root.visible) { v.root.visible = false; hid.push(v.root); }
-    for (const o of [this.zoneWall, this.playerRing, this.aimLine]) if (o && o.visible) { o.visible = false; hid.push(o); }
-    // alle Baumkronen sichtbar, Dächer voll, Licht von schräg oben, ohne Nebel
-    this.cullTrees(W / 2 / S, W / 2 / S, 1e9);
-    const fog = this.scene.fog; this.scene.fog = null;
-    // Schatten über die ganze Insel (einmalig, große Schattenkarte), Sonne schräg von links oben
-    const sc = this.sun.shadow.camera, old = { l: sc.left, r: sc.right, t: sc.top, b: sc.bottom, f: sc.far }, oldSize = this.sun.shadow.mapSize.clone();
-    const sp = this.sun.position.clone(), tp = this.sun.target.position.clone();
-    sc.left = sc.bottom = -W * 0.62; sc.right = sc.top = W * 0.62; sc.far = 900; sc.updateProjectionMatrix();
-    this.sun.shadow.mapSize.set(4096, 4096); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null as unknown as THREE.WebGLRenderTarget;
-    this.sun.position.set(W / 2 - 160, 300, W / 2 + 110); this.sun.target.position.set(W / 2, 0, W / 2); this.sun.target.updateMatrixWorld();
-    const shadow = this.renderer.shadowMap.enabled; this.renderer.shadowMap.enabled = true;
-    const zr = this.zoneMat ? this.zoneMat.uniforms.uR.value : 0; if (this.zoneMat) this.zoneMat.uniforms.uR.value = 1e5;
-    this.renderer.setRenderTarget(rt);
-    this.renderer.render(this.scene, cam);
-    const px = new Uint8Array(N * N * 4);
-    this.renderer.readRenderTargetPixels(rt, 0, 0, N, N, px);
-    this.renderer.setRenderTarget(null);
-    this.renderer.shadowMap.enabled = shadow; this.scene.fog = fog;
-    sc.left = old.l; sc.right = old.r; sc.top = old.t; sc.bottom = old.b; sc.far = old.f; sc.updateProjectionMatrix();
-    this.sun.shadow.mapSize.copy(oldSize); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null as unknown as THREE.WebGLRenderTarget;
-    this.sun.position.copy(sp); this.sun.target.position.copy(tp);
-    if (this.zoneMat) this.zoneMat.uniforms.uR.value = zr;
-    for (const o of hid) o.visible = true;
-    rt.dispose();
-    const c = document.createElement('canvas'); c.width = c.height = N;
-    const ctx = c.getContext('2d')!, img = ctx.createImageData(N, N);
-    // WebGL liest von unten nach oben: Zeilen umdrehen
-    for (let y = 0; y < N; y++) img.data.set(px.subarray((N - 1 - y) * N * 4, (N - y) * N * 4), y * N * 4);
-    ctx.putImageData(img, 0, 0);
-    return c;
   }
 
   /** Freiflug beenden: Kamera wieder wie in der Lobby */

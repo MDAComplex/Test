@@ -41,14 +41,6 @@ export function buildItem(kind: Kind, gradient: THREE.Texture): THREE.Group {
   };
   const rb = (mat: THREE.Material, sx: number, sy: number, sz: number, x: number, y: number, z: number, r: number, rx = 0, ry = 0, rz = 0) =>
     put(new RoundedBoxGeometry(sx, sy, sz, 3, Math.min(r, sx / 2.1, sy / 2.1, sz / 2.1)), mat, x, y, z, rx, ry, rz);
-  const cyl = (mat: THREE.Material, r: number, h: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, seg = 20) =>
-    put(new THREE.CylinderGeometry(r, r, h, seg), mat, x, y, z, rx, ry, rz);
-  /** Kreuz aus zwei abgerundeten Balken (liegt in der Ebene mit Normalen-Achse 'axis') */
-  const cross = (mat: THREE.Material, size: number, thick: number, depth: number, x: number, y: number, z: number, axis: 'y' | 'x') => {
-    if (axis === 'y') { rb(mat, size, depth, thick, x, y, z, thick * 0.35); rb(mat, thick, depth, size, x, y, z, thick * 0.35); }
-    else { rb(mat, depth, size, thick, x, y, z, thick * 0.35); rb(mat, depth, thick, size, x, y, z, thick * 0.35); }
-  };
-
   const g = new THREE.Group();
   /** Symbol (Kreuz oder Schild) als flaches Relief auf der Oberseite */
   const icon = (shape: 'cross' | 'shield', size: number, mat: THREE.Material, x: number, y: number, z: number, upright = false) => {
@@ -68,7 +60,6 @@ export function buildItem(kind: Kind, gradient: THREE.Texture): THREE.Group {
     for (const [mat, geos] of parts) { const mesh = new THREE.Mesh(mergeGeometries(geos)!, mat); mesh.castShadow = true; target.add(mesh); }
     parts.clear();
   };
-  const disc = (mat: THREE.Material, r: number, x: number, y: number, z: number) => put(new THREE.CircleGeometry(r, 24), mat, x, y, z);
   if (kind === 'medkit') {
     // kleine Medibox: kompakt, weiß mit grünem Deckel und weißem Kreuz (schlicht)
     rb(M.white, 0.5, 0.26, 0.42, 0, 0.13, 0, 0.1);

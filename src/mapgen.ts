@@ -825,7 +825,6 @@ function buildLayout() {
   }
   // Kirschblüten: Pagode, Torii-Tore entlang der Straße, Bambus, Zen-Garten, Laternen
   {
-    const bt = poi('Blossom Temple');
     const rd = roads[3];
     for (let i = 1; i <= 4; i++) {
       const t = 0.55 + i * 0.1, a = rd.pts[rd.pts.length - 2], b = rd.pts[rd.pts.length - 1];
