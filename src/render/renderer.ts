@@ -762,7 +762,8 @@ export class Renderer {
     } else if (l.kind.startsWith('a:')) {
       // Munition: Modell je Sorte, Farbe zeigt die Sorte
       const a = buildAmmo(l.kind.slice(2) as AmmoType, this.gradient);
-      a.position.y = -0.28;
+      a.position.y = -0.34;
+      a.scale.multiplyScalar(1.3);
       item.add(a);
     } else if (l.kind === 'armor' || l.kind === 'armor25' || l.kind === 'medkit' || l.kind === 'bigmed') {
       // neue Modelle: Schild mit Leuchtkern, weiße Erste-Hilfe-Tasche, roter Notfallkoffer
