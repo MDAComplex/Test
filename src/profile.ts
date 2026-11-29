@@ -78,6 +78,8 @@ export interface Profile {
   banner: string;
   frame: string;
   trail: string;
+  /** Name für Online-Runden */
+  netName?: string;
 }
 
 const today = () => new Date().toISOString().slice(0, 10);

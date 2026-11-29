@@ -16,6 +16,8 @@ import { PassScreen, ProfileScreen } from './progress';
 import { BANNERS, FRAMES, passInfo, PASS_TIERS, weeklyText } from '../pass';
 import { fullBody } from './thumbs';
 import { botNames, BODY_COLORS } from '../names';
+import type { Online } from '../net/online';
+const esc = (t: string) => t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 import type { WrapId } from '../wraps';
 import { EMOTES, EmoteId } from '../render/emotes';
 import { ANIM } from '../render/character';
@@ -85,6 +87,10 @@ export class Hud {
   /** eingeladene (Bot-)Freunde in der Gruppe */
   party: { name: string; color: number; look: Fighter['look'] }[] = [];
   private dailyTab: 'day' | 'week' = 'day';
+  /** Online-Verbindung (wird von main.ts gesetzt) und verbundener Freund */
+  online: Online | null = null;
+  netPeer: { name: string; color: number; look: Fighter['look'] } | null = null;
+  onOnlineChange: () => void = () => {};
   private preview: Preview | null = null;
   private lobbyPv: Preview | null = null;
   private winEl!: HTMLElement;
@@ -184,6 +190,14 @@ export class Hud {
           <button class="btn secondary closehelp">OK</button>
         </div>
         <div class="invite hidden"><div class="iv-box"><b>Freund einladen</b><p>Online-Einladungen kommen, sobald es einen Spiel-Server gibt. Bis dahin kannst du einen Bot-Freund in deine Gruppe holen: Er spielt mit dir im Team.</p><div class="iv-btns"><button class="btn iv-add">BOT HINZUFÜGEN</button><button class="btn secondary iv-cancel">ABBRECHEN</button></div></div></div>
+        <div class="online hidden"><div class="iv-box ol-box">
+          <b>Online spielen</b>
+          <p class="ol-info">Spiele Duo mit einem Freund. Einer erstellt einen Raum und schickt den Code, der andere tritt bei. Dein PC rechnet die Runde, freie Plätze füllen Bots.</p>
+          <label class="ol-name">Dein Name <input class="ol-nm" maxlength="12" autocomplete="off"></label>
+          <div class="ol-choose"><button class="btn ol-host">RAUM ERSTELLEN</button><div class="ol-join"><input class="ol-code" maxlength="5" placeholder="CODE" autocomplete="off" aria-label="Raum-Code"><button class="btn secondary ol-go">BEITRETEN</button></div></div>
+          <div class="ol-state hidden"><div class="ol-codebig"></div><div class="ol-status"></div></div>
+          <div class="iv-btns"><button class="btn secondary ol-leave hidden">RAUM VERLASSEN</button><button class="btn secondary ol-close">SCHLIESSEN</button></div>
+        </div></div>
         <div class="hint portrait hidden">Tipp: Halte dein Handy quer, dann siehst du mehr vom Spielfeld</div>
       </div>`);
     this.over = $(`
@@ -286,7 +300,19 @@ export class Hud {
       const rm = t.closest<HTMLElement>('[data-rm]');
       if (rm) { this.party.splice(Number(rm.dataset.rm), 1); this.renderParty(); return; }
       if (t.closest('.lx-inv')) this.menu.querySelector('.invite')!.classList.remove('hidden');
+      if (t.closest('.lx-online')) this.openOnline();
     });
+    const olBox = this.menu.querySelector('.online') as HTMLElement;
+    olBox.querySelector('.ol-close')!.addEventListener('click', () => olBox.classList.add('hidden'));
+    (olBox.querySelector('.ol-nm') as HTMLInputElement).addEventListener('input', (ev) => { this.profile.netName = (ev.target as HTMLInputElement).value.slice(0, 12); saveProfile(this.profile); });
+    olBox.querySelectorAll('input').forEach((i) => i.addEventListener('keydown', (ev) => ev.stopPropagation()));
+    olBox.querySelector('.ol-host')!.addEventListener('click', () => { this.party = []; this.online?.host(); this.renderOnline(); this.renderParty(); });
+    olBox.querySelector('.ol-go')!.addEventListener('click', () => {
+      const code = (olBox.querySelector('.ol-code') as HTMLInputElement).value.trim();
+      if (code.length < 4) { this.renderOnline('Bitte den Code eingeben', 'error'); return; }
+      this.party = []; this.online?.join(code); this.renderOnline(); this.renderParty();
+    });
+    olBox.querySelector('.ol-leave')!.addEventListener('click', () => { this.online?.close(); this.netPeer = null; this.renderOnline('', ''); this.renderParty(); this.onOnlineChange(); });
     this.menu.querySelector('.iv-cancel')!.addEventListener('click', () => this.menu.querySelector('.invite')!.classList.add('hidden'));
     this.menu.querySelector('.iv-add')!.addEventListener('click', () => { this.addFriend(); this.menu.querySelector('.invite')!.classList.add('hidden'); });
     this.menu.querySelector('.openpass')!.addEventListener('click', () => this.openScreen('pass'));
@@ -507,6 +533,35 @@ export class Hud {
   get playerColor() { return skinColor(this.profile); }
   get playerLook() { return { char: this.profile.char, chute: this.profile.chute, outfit: this.profile.outfit, design: { ...this.profile.chuteDesign }, wrap: this.profile.wrap as WrapId, ...hairLook(this.profile), trail: this.profile.trail ?? 'none' }; }
 
+  get netName() { return (this.profile.netName || 'Spieler').slice(0, 12); }
+
+  /** Online-Fenster: Raum erstellen oder mit Code beitreten */
+  openOnline() {
+    const box = this.menu.querySelector('.online') as HTMLElement;
+    box.classList.remove('hidden');
+    const nm = box.querySelector('.ol-nm') as HTMLInputElement;
+    if (!this.profile.netName) { this.profile.netName = 'Spieler' + Math.floor(10 + Math.random() * 90); saveProfile(this.profile); }
+    nm.value = this.profile.netName;
+    this.renderOnline();
+  }
+
+  renderOnline(status?: string, state?: string) {
+    const box = this.menu.querySelector('.online') as HTMLElement;
+    const o = this.online;
+    const active = !!o?.role;
+    box.querySelector('.ol-choose')!.classList.toggle('hidden', active);
+    box.querySelector('.ol-name')!.classList.toggle('hidden', active);
+    box.querySelector('.ol-state')!.classList.toggle('hidden', !active);
+    box.querySelector('.ol-leave')!.classList.toggle('hidden', !active);
+    if (o?.role === 'host') box.querySelector('.ol-codebig')!.innerHTML = `Raum-Code<b>${o.code}</b><small>Schick diesen Code deinem Freund</small>`;
+    else if (o?.role === 'guest') box.querySelector('.ol-codebig')!.innerHTML = `Raum<b>${o.code}</b>`;
+    if (status !== undefined) {
+      const st = box.querySelector('.ol-status') as HTMLElement;
+      st.textContent = status;
+      st.dataset.state = state ?? '';
+    }
+  }
+
   private openScreen(which: 'pass' | 'profile') {
     this.menu.classList.add('hidden');
     this.lobbyPv?.stop();
@@ -533,13 +588,19 @@ export class Hud {
   }
 
   /** Gruppe anzeigen; mit Freunden sind nur passende Modi wählbar (2 = Duo, 3–4 = Squad) */
-  private renderParty() {
+  renderParty() {
     const box = this.menu.querySelector('.lx-party') as HTMLElement;
     box.innerHTML = `<span class="lx-chip me">Du</span>` + this.party.map((f, i) => `<span class="lx-chip"><i style="background:#${f.color.toString(16).padStart(6, '0')}"></i>${f.name}<button data-rm="${i}" aria-label="Entfernen">×</button></span>`).join('')
-      + (this.party.length < 3 ? `<button class="lx-chip lx-inv">+ Einladen</button>` : '');
-    this.lobbyPv?.setFriends(this.party.map((f) => ({ kind: f.look.char, color: f.color, outfit: f.look.outfit })));
-    const n = this.party.length;
-    const allowed: Settings['mode'][] = n === 0 ? ['solo', 'duo', 'squad'] : n === 1 ? ['duo'] : ['squad'];
+      + (this.netPeer ? `<span class="lx-chip net"><i style="background:#43c463"></i>${esc(this.netPeer.name)} (online)</span>` : '')
+      + (this.party.length < 3 && !this.online?.role ? `<button class="lx-chip lx-inv">+ Bot einladen</button>` : '')
+      + `<button class="lx-chip lx-online${this.online?.connected ? ' on' : ''}">${this.online?.connected ? 'Online verbunden' : 'Online spielen'}</button>`;
+    const guest = this.online?.role === 'guest' && this.online.connected;
+    const go = this.menu.querySelector('.lx-go') as HTMLButtonElement;
+    go.disabled = guest;
+    go.textContent = guest ? 'WARTE AUF START' : 'SPIELEN';
+    this.lobbyPv?.setFriends([...(this.netPeer ? [this.netPeer] : []), ...this.party].map((f) => ({ kind: f.look.char, color: f.color, outfit: f.look.outfit })));
+    const n = this.party.length + (this.netPeer ? 1 : 0);
+    const allowed: Settings['mode'][] = this.netPeer ? ['duo'] : n === 0 ? ['solo', 'duo', 'squad'] : n === 1 ? ['duo'] : ['squad'];
     if (!allowed.includes(this.settings.mode)) { this.settings.mode = allowed[0]; saveSettings(this.settings); }
     this.menu.querySelectorAll<HTMLButtonElement>('.modeseg button').forEach((b) => { b.disabled = !allowed.includes(b.dataset.mode as Settings['mode']); });
     this.renderMode();
@@ -770,6 +831,7 @@ export class Hud {
           }
           break;
         case 'pickup':
+          if (ev.f !== game.player) break;
           if (ev.kind.startsWith('a:')) this.sfx.pickup(); else this.sfx.pickupKind(ev.kind);
           break;
         case 'crate':

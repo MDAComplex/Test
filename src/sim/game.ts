@@ -60,15 +60,15 @@ interface Target { x: number; y: number; taken: boolean }
 export type GameEvent =
   | { type: 'shot'; f: Fighter; x: number; y: number; angle: number; wid: WeaponId }
   | { type: 'punch'; f: Fighter; hit: boolean }
-  | { type: 'hit'; x: number; y: number; color: number; big: boolean; byPlayer: boolean }
-  | { type: 'kill'; f: Fighter; killer: string; victim: string; weapon: string; mine: boolean; me: boolean }
+  | { type: 'hit'; x: number; y: number; color: number; big: boolean; byPlayer: boolean; by?: Fighter | null }
+  | { type: 'kill'; f: Fighter; killer: string; victim: string; weapon: string; mine: boolean; me: boolean; by?: Fighter | null }
   | { type: 'loot'; loot: Loot }
   | { type: 'take'; loot: Loot }
   | { type: 'crate'; o: Obstacle; byPlayer: boolean }
   | { type: 'airdrop'; d: Airdrop }
   | { type: 'airdropLand'; d: Airdrop }
   | { type: 'explode'; x: number; y: number; r: number }
-  | { type: 'damage'; f: Fighter; amount: number; byPlayer: boolean; toPlayer: boolean; shield: boolean; fromX: number | null; fromY: number | null }
+  | { type: 'damage'; f: Fighter; amount: number; byPlayer: boolean; toPlayer: boolean; shield: boolean; fromX: number | null; fromY: number | null; by?: Fighter | null }
   | { type: 'heal'; f: Fighter }
   | { type: 'weapon'; f: Fighter }
   | { type: 'toast'; text: string; color: string }
@@ -333,13 +333,17 @@ export class Game {
   nextZoneTick = 0;
   private ids = 1;
 
+  /** Online-Mitspieler (gesteuert über das Netzwerk statt von der KI) */
+  remote: { f: Fighter; input: Game['input']; pick: Game['pick']; nearbyWeapon: Loot | null; dropPick: { x: number; y: number } | null } | null = null;
+  /** Online-Gast: Spiel wird nicht selbst gerechnet, sondern vom Gastgeber übernommen */
+  remoteView = false;
   /** gewählter Landepunkt des Spielers (in der Auswahlphase) */
   dropPick: { x: number; y: number } | null = null;
   private dropPickAt = 0;
   /** gemeinsame Ausweich-Landeplätze der Mitspieler (pro Gruppe) */
   private mateNear: { from: { x: number; y: number }; spots: Record<number, { x: number; y: number }> } | null = null;
   mode: Mode;
-  constructor(map: MapData, playerColor = PLAYER_COLOR, mode: Mode = 'solo', look?: Fighter['look'], party: { name: string; color: number; look: Fighter['look'] }[] = []) {
+  constructor(map: MapData, playerColor = PLAYER_COLOR, mode: Mode = 'solo', look?: Fighter['look'], party: { name: string; color: number; look: Fighter['look'] }[] = [], online?: { name: string; color: number; look: Fighter['look'] }) {
     this.mode = mode;
     this.map = map;
     this.houses = map.houses;
@@ -377,8 +381,14 @@ export class Game {
       f.engageBase = 0.5 + Math.random() * 0.5 + (f.style === 'aggro' ? 0.08 : f.style === 'careful' ? -0.05 : 0);
       f.leader = this.fighters.find((x) => x.team === f.team && x !== f) ?? null;
     }
-    // eingeladene Freunde werden die Mitspieler des Spielers (Name, Farbe, Aussehen)
-    if (mode !== 'solo') this.fighters.filter((f) => !f.isPlayer && f.team === this.player.team).forEach((m, i) => {
+    // eingeladene Freunde werden die Mitspieler des Spielers (Name, Farbe, Aussehen); ein Online-Freund steuert den ersten selbst
+    const mateList = this.fighters.filter((f) => !f.isPlayer && f.team === this.player.team);
+    if (mode !== 'solo' && online && mateList[0]) {
+      const m = mateList.shift()!;
+      m.name = online.name; m.color = online.color; m.look = { ...online.look }; m.isPlayer = true;
+      this.remote = { f: m, input: { mx: 0, my: 0, aim: null, firing: false, autoWeapon: true, fpp: false, jump: false, heal: false, reload: false, pickup: false, swap: false }, pick: null, nearbyWeapon: null, dropPick: null };
+    }
+    if (mode !== 'solo') mateList.forEach((m, i) => {
       const fr = party[i];
       if (!fr) return;
       m.name = fr.name; m.color = fr.color; m.look = { ...fr.look };
@@ -616,6 +626,7 @@ export class Game {
   // ---------- Hauptschleife ----------
 
   update(dtMs: number) {
+    if (this.remoteView) { this.updateView(dtMs); return; }
     const dt = Math.min(dtMs, 50) / 1000;
     this.time += Math.min(dtMs, 50);
     this.navBudget = 4;
@@ -625,8 +636,11 @@ export class Game {
     this.updateZone(now);
     this.updateDrop(now, dt);
 
-    if (this.player.alive) this.handlePlayer(now, dt);
+    if (this.player.alive) this.handlePlayer(this.player, now, dt);
     this.input.jump = this.input.heal = this.input.reload = this.input.pickup = this.input.swap = false;
+    const r = this.remote;
+    if (r && r.f.alive) this.asRemote(() => this.handlePlayer(r.f, now, dt));
+    if (r) r.input.jump = r.input.heal = r.input.reload = r.input.pickup = r.input.swap = false;
     if (this.spectate && !this.spectate.alive) this.spectate = this.nextSpectate(this.spectate);
 
     for (const f of this.fighters) {
@@ -699,7 +713,7 @@ export class Game {
       if (!f.alive) continue;
       if (f.phase === 'plane') {
         if (!end) continue;
-        const spot = f.isPlayer ? this.dropPick! : { x: f.landX, y: f.landY };
+        const spot = f === this.player ? this.dropPick! : this.remote && f === this.remote.f && this.remote.dropPick ? this.remote.dropPick : { x: f.landX, y: f.landY };
         f.landX = spot.x; f.landY = spot.y;
         f.phase = 'fall';
         // alle springen gleich (Spieler und Bots), damit es später auch online identisch läuft;
@@ -857,8 +871,54 @@ export class Game {
     f.y = ny + (dy / best) * half;
   }
 
-  private handlePlayer(now: number, dt: number) {
-    const f = this.player;
+  // ---------- Online: Hilfen für den Abgleich ----------
+  private netT = new Map<number, { x: number; y: number; z: number; aim: number }>();
+  private fmap: Map<number, Fighter> | null = null;
+  fighterMap() { return (this.fmap ??= new Map(this.fighters.map((f) => [f.id, f]))); }
+  netContainers() { return this.containers; }
+  netTarget(f: Fighter) {
+    let t = this.netT.get(f.id);
+    if (!t) { t = { x: f.x, y: f.y, z: f.z, aim: f.aim }; this.netT.set(f.id, t); }
+    return t;
+  }
+  /** Gast: gelandetes Versorgungspaket als Kiste mit der Nummer des Gastgebers anlegen */
+  netAddAirdrop(id: number, x: number, y: number) {
+    const o = this.addObstacle({ kind: 'airdrop', x, y, r: 28, w: 56, h: 56 });
+    if (o) o.id = id;
+    return o;
+  }
+  /** Gast: zwischen den Paketen weich zu den Zielpositionen gleiten, Kugeln und Pakete weiterbewegen */
+  private updateView(dtMs: number) {
+    const dt = Math.min(dtMs, 100) / 1000;
+    this.time += Math.min(dtMs, 100);
+    const k = 1 - Math.exp(-dt * 14);
+    for (const f of this.fighters) {
+      const t = this.netT.get(f.id);
+      if (!t) continue;
+      if (Math.hypot(t.x - f.x, t.y - f.y) > 400) { f.x = t.x; f.y = t.y; }
+      else { f.x += (t.x - f.x) * k; f.y += (t.y - f.y) * k; }
+      f.z += (t.z - f.z) * k;
+      f.aim += wrap(t.aim - f.aim) * Math.min(1, k * 1.5);
+      if (f.isPlayer || Math.abs(t.x - f.x) + Math.abs(t.y - f.y) > 1) { f.moveX = Math.sign(t.x - f.x) * Math.min(1, Math.abs(t.x - f.x) / 20); f.moveY = Math.sign(t.y - f.y) * Math.min(1, Math.abs(t.y - f.y) / 20); }
+    }
+    for (const b of this.bullets) { b.x += b.vx * dt; b.y += b.vy * dt; }
+    for (const d of this.airdrops) if (!d.obstacle) d.z = Math.max(0, d.z - 75 * dt);
+    const p = this.player;
+    if (!p.alive && (!this.spectate || !this.spectate.alive)) this.spectate = this.teammates(p).find((x) => x.alive) ?? this.nextSpectate(p);
+  }
+
+  /** kurz die Steuerung des Online-Mitspielers einsetzen (Eingaben, Aufheben, Waffe in der Nähe) */
+  private asRemote(fn: () => void) {
+    const r = this.remote!;
+    const keep = { input: this.input, pick: this.pick, near: this.nearbyWeapon };
+    this.input = r.input; this.pick = r.pick; this.nearbyWeapon = r.nearbyWeapon;
+    try { fn(); } finally {
+      r.pick = this.pick; r.nearbyWeapon = this.nearbyWeapon;
+      this.input = keep.input; this.pick = keep.pick; this.nearbyWeapon = keep.near;
+    }
+  }
+
+  private handlePlayer(f: Fighter, now: number, dt: number) {
     let mx = this.input.mx, my = this.input.my;
     const len = Math.hypot(mx, my);
     if (len > 1) { mx /= len; my /= len; }
@@ -955,7 +1015,8 @@ export class Game {
       this.events.push({ type: 'heal', f });
     }
     if (f.isPlayer) {
-      this.playerAim(f, now);
+      if (this.remote && f === this.remote.f) this.asRemote(() => this.playerAim(f, now));
+      else this.playerAim(f, now);
       return;
     }
     if (now >= f.nextScan) {
@@ -1084,7 +1145,7 @@ export class Game {
       }
       this.events.push({ type: 'punch', f, hit: !!hit });
       if (hit) {
-        this.events.push({ type: 'hit', x: hit.x, y: hit.y, color: hit.color, big: true, byPlayer: f === this.player });
+        this.events.push({ type: 'hit', x: hit.x, y: hit.y, color: hit.color, big: true, byPlayer: f === this.player, by: f });
         this.damage(hit, f.isPlayer ? w.damage : w.damage * 0.85, f, false, w.name);
       }
       return;
@@ -1191,11 +1252,11 @@ export class Game {
         const f = hitF as Fighter;
         // Bots untereinander etwas weniger Schaden: Runden bleiben länger spannend
         if (!f.isPlayer && !b.owner.isPlayer) b.dmg *= 0.6;
-        this.events.push({ type: 'hit', x: hx, y: hy, color: f.color, big: true, byPlayer: b.owner === this.player });
+        this.events.push({ type: 'hit', x: hx, y: hy, color: f.color, big: true, byPlayer: b.owner === this.player, by: b.owner });
         this.damage(f, b.dmg, b.owner, false, b.weapon);
         b.dead = true;
       } else if (hitO) {
-        this.events.push({ type: 'hit', x: hx, y: hy, color: 0xd8d0c0, big: false, byPlayer: b.owner === this.player });
+        this.events.push({ type: 'hit', x: hx, y: hy, color: 0xd8d0c0, big: false, byPlayer: b.owner === this.player, by: b.owner });
         b.dead = true;
       } else {
         b.x = nx;
@@ -1263,7 +1324,7 @@ export class Game {
     if (attacker && attacker !== f) { attacker.foe = f; attacker.foeAt = this.time; }
     if (f.downed) {
       f.downHp -= amount;
-      this.events.push({ type: 'damage', f, amount: Math.round(amount), byPlayer: attacker === this.player, toPlayer: f === this.player, shield: false, fromX: attacker ? attacker.x : null, fromY: attacker ? attacker.y : null });
+      this.events.push({ type: 'damage', f, amount: Math.round(amount), byPlayer: attacker === this.player, toPlayer: f === this.player, shield: false, fromX: attacker ? attacker.x : null, fromY: attacker ? attacker.y : null, by: attacker });
       if (f.downHp <= 0) this.kill(f, attacker ?? f.downedBy, weapon);
       return;
     }
@@ -1287,7 +1348,7 @@ export class Game {
     }
     this.events.push({
       type: 'damage', f, amount: Math.round(f === this.player ? dmg : amount), byPlayer: attacker === this.player, toPlayer: f === this.player, shield,
-      fromX: attacker ? attacker.x : null, fromY: attacker ? attacker.y : null,
+      fromX: attacker ? attacker.x : null, fromY: attacker ? attacker.y : null, by: attacker,
     });
     if (f.hp <= 0) {
       if (this.mode !== 'solo' && this.teamStanding(f)) this.knockDown(f, attacker);
@@ -1327,6 +1388,7 @@ export class Game {
       weapon: attacker ? weapon : 'Zone',
       mine: attacker === this.player && !self,
       me: f === this.player,
+      by: attacker,
     });
     this.checkTeams();
     if (this.over) return;
@@ -2280,7 +2342,8 @@ export class Game {
 
   private updatePickups() {
     this.nearbyWeapon = null;
-    let nearD = 38 * 38;
+    let nearD = 38 * 38, remD = 38 * 38;
+    if (this.remote) this.remote.nearbyWeapon = null;
     for (const l of this.loot) {
       if (l.taken) continue;
       for (const f of this.fighters) {
@@ -2297,10 +2360,11 @@ export class Game {
           if (f.pickT >= pickTime(l.kind) && this.tryPickup(f, l, false)) { f.pickLoot = null; break; }
           continue;
         }
-        if (f.isPlayer && l.kind.startsWith('w:') && d2 < nearD) {
+        if (f === this.player && l.kind.startsWith('w:') && d2 < nearD) {
           nearD = d2;
           this.nearbyWeapon = l;
         }
+        if (this.remote && f === this.remote.f && l.kind.startsWith('w:') && d2 < remD) { remD = d2; this.remote.nearbyWeapon = l; }
       }
     }
     this.loot = this.loot.filter((l) => !l.taken);
