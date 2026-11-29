@@ -35,7 +35,23 @@ export class Preview {
     const sun = new THREE.DirectionalLight(0xfff3dc, 2.4);
     sun.position.set(3, 6, 4);
     this.scene.add(sun, this.holder);
-    // leuchtendes Podest direkt unter den Füßen (kein Schatten): flache Scheibe mit goldenem Rand und weichem Schein
+    const pod = this.makePodium(true);
+    this.scene.add(pod, this.friends);
+    // Spind: Figur mit Finger oder Maus drehen
+    if (!lobby) {
+      let down = false, lx = 0;
+      canvas.style.touchAction = 'none';
+      canvas.style.cursor = 'grab';
+      canvas.addEventListener('pointerdown', (e) => { down = true; lx = e.clientX; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; });
+      canvas.addEventListener('pointermove', (e) => { if (!down) return; this.yawVel = (e.clientX - lx) * 0.012; this.yaw += this.yawVel; lx = e.clientX; });
+      const up = () => { down = false; canvas.style.cursor = 'grab'; };
+      canvas.addEventListener('pointerup', up);
+      canvas.addEventListener('pointercancel', up);
+    }
+  }
+
+  /** leuchtendes Podest unter den Füßen (kein Schatten): flache Scheibe, goldener Rand, weicher Schein */
+  private makePodium(main: boolean) {
     const pod = new THREE.Group();
     const top = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.76, 0.1, 64), new THREE.MeshToonMaterial({ color: 0x24324f, gradientMap: this.gradient }));
     top.position.y = -0.05;
@@ -52,19 +68,30 @@ export class Preview {
     glow.rotation.x = -Math.PI / 2;
     glow.position.y = 0.005;
     pod.add(top, rim, glow);
-    this.podGlow = glow;
-    this.scene.add(pod);
-    // Spind: Figur mit Finger oder Maus drehen
-    if (!lobby) {
-      let down = false, lx = 0;
-      canvas.style.touchAction = 'none';
-      canvas.style.cursor = 'grab';
-      canvas.addEventListener('pointerdown', (e) => { down = true; lx = e.clientX; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; });
-      canvas.addEventListener('pointermove', (e) => { if (!down) return; this.yawVel = (e.clientX - lx) * 0.012; this.yaw += this.yawVel; lx = e.clientX; });
-      const up = () => { down = false; canvas.style.cursor = 'grab'; };
-      canvas.addEventListener('pointerup', up);
-      canvas.addEventListener('pointercancel', up);
-    }
+    if (main) this.podGlow = glow;
+    else { (rim.material as THREE.MeshBasicMaterial).color.setHex(0xcfd8e8); (glow.material as THREE.MeshBasicMaterial).opacity = 0.45; }
+    return pod;
+  }
+
+  /** Gruppe in der Lobby: Freunde leicht versetzt knapp hinter dir (links, rechts, dann weiter außen) */
+  private friends = new THREE.Group();
+  private friendRigs: ReturnType<typeof buildCharacter>[] = [];
+  setFriends(list: { kind: CharKind; color: number; outfit?: Outfit }[]) {
+    for (const r of this.friendRigs) r.mats.forEach((m) => m.dispose());
+    this.friendRigs = [];
+    this.friends.clear();
+    // Kamera schaut aus +x: "hinten" = -x, seitlich = z
+    const spots = [[-0.6, -1.5], [-0.6, 1.5], [-1.2, -2.95]];
+    list.slice(0, 3).forEach((f, i) => {
+      const g = new THREE.Group();
+      const rig = buildCharacter({ kind: f.kind, shirt: f.color, seed: 21 + i * 7, gradient: this.gradient, toon: this.toon, outfit: f.outfit ?? 'none' });
+      rig.body.rotation.y = (spots[i][1] > 0 ? -1 : 1) * 0.18;
+      g.add(rig.body, this.makePodium(false));
+      g.position.set(spots[i][0], 0, spots[i][1]);
+      this.friends.add(g);
+      this.friendRigs.push(rig);
+    });
+    this.resize();
   }
   /** Drehung durch Ziehen (mit sanftem Auslaufen) */
   private yaw = 0;
@@ -97,11 +124,11 @@ export class Preview {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     // mit Fallschirm weiter weg, damit alles ins Bild passt
-    const far = this.showChute ? 15 : this.lobby ? 6.4 : 8.6;
+    const far = this.showChute ? 15 : this.lobby ? 13 : 8.6;
     if (this.lobby) {
-      // Lobby: frontal, leicht von unten (wirkt heldenhaft)
-      this.camera.position.set(far, 1.35, 0.4);
-      this.camera.lookAt(0, 1.12, 0);
+      // Lobby: Gruppe frontal, leicht erhöht; etwas über der Bildmitte (unten sind Menüs)
+      this.camera.position.set(far, 2.3, 0);
+      this.camera.lookAt(0, 0.85, 0);
     } else {
       if (this.showChute && this.chuteKind === 'wing') {
         // Gleitschirm von schräg oben: Form und Muster gut sichtbar
@@ -133,6 +160,11 @@ export class Preview {
         if (this.extra.emote && !this.showChute) animateEmote(this.rig, this.extra.emote, this.t);
         else {
           animateRig(this.rig, { phase: this.t * 4, amp: 0, aim: 0, twoHanded: !!this.extra.gun && this.extra.gun.id !== 'pistol', weapon: this.extra.gun?.id ?? 'fists', reload: 0, time: this.t, falling: this.showChute });
+          this.friendRigs.forEach((fr, i) => {
+            animateRig(fr, { phase: 0, amp: 0, aim: 0, twoHanded: false, weapon: 'fists', reload: 0, time: this.t + i, falling: false });
+            const b = Math.sin(this.t * 1.6 + i * 1.3);
+            fr.torso.scale.set(1 + b * 0.008, 1 + b * 0.014, 1 + b * 0.008);
+          });
           if (!this.showChute) {
             // ruhiges Atmen und ab und zu ein kleiner Blick zur Seite
             const br = Math.sin(this.t * 1.7);

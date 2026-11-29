@@ -85,8 +85,6 @@ export class Hud {
   /** eingeladene (Bot-)Freunde in der Gruppe */
   party: { name: string; color: number; look: Fighter['look'] }[] = [];
   private dailyTab: 'day' | 'week' = 'day';
-  /** 3D-Vorschauen der Freunde in der Lobby */
-  private friendPv: (Preview | null)[] = [null, null, null];
   private preview: Preview | null = null;
   private lobbyPv: Preview | null = null;
   private winEl!: HTMLElement;
@@ -154,40 +152,33 @@ export class Hud {
         <div class="joy aim hidden"><i></i></div>
       </div>`);
     this.menu = $(`
-      <div class="screen lobby" id="menu">
+      <div class="screen lobby lobby2" id="menu">
         <div class="lb-vignette"></div>
-        <div class="lb-top">
-          <div class="lb-prof">
-            <img class="lb-av" alt="">
-            <div class="lvl"><span class="lvlnum"></span><div class="xpbar"><i></i></div><small class="xptext"></small></div>
+        <canvas class="lb-pv lx-stage" aria-label="Deine Gruppe"></canvas>
+        <header class="lx-top">
+          <div class="lb-prof lx-prof"><img class="lb-av" alt=""><div class="lx-lv"><span class="lvlnum"></span><div class="xpbar"><i></i></div><small class="xptext"></small></div></div>
+          <div class="lx-logo">ZONE RUSH</div>
+          <div class="lx-right">
+            <nav class="lb-nav lx-nav"><button class="nv on">Spielen</button><button class="nv openlocker">Spind</button><button class="nv openpass">Pass<i class="nv-badge hidden"></i></button><button class="nv openprofile">Profil</button></nav>
+            <button class="lx-ic opensettings" aria-label="Einstellungen" title="Einstellungen"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button>
+            <button class="lx-ic openhelp" aria-label="Steuerung" title="Steuerung"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 7h18a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zm2 3v4h2v-4zm4 0v4h2v-4zm4 0v4h2v-4zm4 0v4h2v-4z"/></svg></button>
           </div>
-          <div class="lb-logo"><div class="title">ZONE RUSH</div><div class="subtitle msub"></div></div>
-          <div class="lb-actions">
-            <nav class="lb-nav"><button class="nv on">Spielen</button><button class="nv openlocker">Spind</button><button class="nv openpass">Pass<i class="nv-badge hidden"></i></button><button class="nv openprofile">Profil</button></nav>
-            <button class="lb-icon opensettings" aria-label="Einstellungen"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg><span>Einstellungen</span></button>
-            <button class="lb-icon openhelp" aria-label="Steuerung"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M3 7h18a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zm2 3v4h2v-4zm4 0v4h2v-4zm4 0v4h2v-4zm4 0v4h2v-4z"/></svg><span>Steuerung</span></button>
+        </header>
+        <footer class="lx-bottom">
+          <div class="lx-card">
+            <button class="lb-pass lx-pass"><div class="lp-top"><b>Saison-Pass</b><span class="lp-tier"></span></div><div class="lp-bar"><i></i></div><small class="lp-txt"></small></button>
+            <div class="lx-tasks"><div class="dl-tabs"><button class="on" data-dt="day">Heute</button><button data-dt="week">Woche</button></div><div class="tasks"></div></div>
+            <div class="stats hidden"></div>
           </div>
-        </div>
-        <div class="lb-stage">
-          <button class="lb-slot" data-slot="0" aria-label="Freund einladen"><b>+</b><small>Einladen</small></button>
-          <div class="lb-me"><div class="lb-podium"></div><canvas class="lb-pv" aria-label="Deine Figur"></canvas><div class="lb-name">Du</div></div>
-          <div class="lb-slots-r"><button class="lb-slot" data-slot="1" aria-label="Freund einladen"><b>+</b><small>Einladen</small></button><button class="lb-slot far" data-slot="2" aria-label="Freund einladen"><b>+</b><small>Einladen</small></button></div>
-        </div>
-        <div class="lb-bottom">
-          <div class="lb-left">
-            <button class="lb-pass"><div class="lp-top"><b>SAISON-PASS</b><span class="lp-tier"></span></div><div class="lp-bar"><i></i></div><small class="lp-txt"></small></button>
-            <div class="daily"><div class="dl-tabs"><button class="on" data-dt="day">Heute</button><button data-dt="week">Woche</button></div><div class="tasks"></div></div>
-            <div class="stats"></div>
+          <div class="lx-party"></div>
+          <div class="lx-play">
+            <small class="msub"></small>
+            <div class="seg modeseg" role="radiogroup" aria-label="Spielmodus"><button data-mode="solo">Solo</button><button data-mode="duo">Duo</button><button data-mode="squad">Squad</button></div>
+            <button class="btn play lx-go">SPIELEN</button>
           </div>
-          <div class="lb-play">
-            <div class="seg modeseg" role="radiogroup" aria-label="Spielmodus">
-              <button data-mode="solo">Solo</button><button data-mode="duo">Duo</button><button data-mode="squad">Squad</button>
-            </div>
-            <button class="btn pulse play">SPIELEN</button>
-          </div>
-        </div>
+        </footer>
         <div class="help hidden">
-          <b>PC:</b> WASD laufen  •  Maus zielen  •  Linksklick schießen  •  auf Gegenstände stellen zum Aufheben  •  Q Waffe wechseln  •  R nachladen  •  Tab große Karte<br>
+          <b>PC:</b> WASD laufen  •  Maus zielen  •  Linksklick schießen  •  auf Gegenstände stellen zum Aufheben  •  R nachladen  •  Tab große Karte<br>
           <b>Handy:</b> linker Stick laufen  •  rechter Stick zielen und schießen (in den Einstellungen tauschbar)  •  Minikarte antippen<br>
           Wähle deinen Landepunkt, öffne Kisten, Truhen und Versorgungspakete und bleib in der Zone
           <button class="btn secondary closehelp">OK</button>
@@ -290,12 +281,12 @@ export class Hud {
     this.menu.querySelector('.openlocker')!.addEventListener('click', () => this.openLocker());
     this.menu.querySelector('.openhelp')!.addEventListener('click', () => this.menu.querySelector('.help')!.classList.remove('hidden'));
     this.menu.querySelector('.closehelp')!.addEventListener('click', () => this.menu.querySelector('.help')!.classList.add('hidden'));
-    this.menu.querySelectorAll<HTMLElement>('.lb-slot').forEach((b) => b.addEventListener('click', (ev) => {
-      const i = Number(b.dataset.slot);
-      if ((ev.target as HTMLElement).closest('.lb-rm')) { this.party.splice(i, 1); this.renderParty(); return; }
-      if (this.party[i]) return;
-      this.menu.querySelector('.invite')!.classList.remove('hidden');
-    }));
+    this.menu.querySelector('.lx-party')!.addEventListener('click', (ev) => {
+      const t = ev.target as HTMLElement;
+      const rm = t.closest<HTMLElement>('[data-rm]');
+      if (rm) { this.party.splice(Number(rm.dataset.rm), 1); this.renderParty(); return; }
+      if (t.closest('.lx-inv')) this.menu.querySelector('.invite')!.classList.remove('hidden');
+    });
     this.menu.querySelector('.iv-cancel')!.addEventListener('click', () => this.menu.querySelector('.invite')!.classList.add('hidden'));
     this.menu.querySelector('.iv-add')!.addEventListener('click', () => { this.addFriend(); this.menu.querySelector('.invite')!.classList.add('hidden'); });
     this.menu.querySelector('.openpass')!.addEventListener('click', () => this.openScreen('pass'));
@@ -483,7 +474,7 @@ export class Hud {
   /** Lobby ausblenden (Admin-Freiflug) */
   hideMenu() {
     this.menu.classList.add('hidden');
-    this.lobbyPv?.stop(); this.friendPv.forEach((p) => p?.stop());
+    this.lobbyPv?.stop();
   }
 
   showMenu() {
@@ -506,7 +497,7 @@ export class Hud {
     if (!this.lobbyPv) this.lobbyPv = new Preview(this.menu.querySelector('.lb-pv') as HTMLCanvasElement, true);
     this.renderProfile();
     this.renderParty();
-    this.lobbyPv.start(); this.friendPv.forEach((p) => p?.start());
+    this.lobbyPv.start();
     this.sfx.menuMusic(true);
   }
 
@@ -518,7 +509,7 @@ export class Hud {
 
   private openScreen(which: 'pass' | 'profile') {
     this.menu.classList.add('hidden');
-    this.lobbyPv?.stop(); this.friendPv.forEach((p) => p?.stop());
+    this.lobbyPv?.stop();
     (which === 'pass' ? this.passUi : this.profileUi).open();
   }
 
@@ -527,7 +518,7 @@ export class Hud {
     this.profileUi.close();
     this.menu.classList.remove('hidden');
     this.renderProfile();
-    this.lobbyPv?.start(); this.friendPv.forEach((p) => p?.start());
+    this.lobbyPv?.start();
   }
 
   /** Bot-Freund in die Gruppe holen (eigenes Aussehen, fester Name für diese Sitzung) */
@@ -543,25 +534,10 @@ export class Hud {
 
   /** Gruppe anzeigen; mit Freunden sind nur passende Modi wählbar (2 = Duo, 3–4 = Squad) */
   private renderParty() {
-    this.menu.querySelectorAll<HTMLElement>('.lb-slot').forEach((b) => {
-      const f = this.party[Number(b.dataset.slot)];
-      const i = Number(b.dataset.slot);
-      const had = b.classList.contains('filled') && b.dataset.who === f?.name;
-      if (had) return;
-      this.friendPv[i]?.dispose();
-      this.friendPv[i] = null;
-      b.classList.toggle('filled', !!f);
-      b.dataset.who = f?.name ?? '';
-      // Freund steht in 3D auf seinem eigenen Podest neben dir (etwas weiter hinten)
-      b.innerHTML = f ? `<canvas class="lb-fpv" aria-label="Mitspieler"></canvas><span class="lb-fn"></span><span class="lb-rm" title="Entfernen">×</span>` : '<b>+</b><small>Einladen</small>';
-      if (f) {
-        b.querySelector('.lb-fn')!.textContent = f.name;
-        const pv = new Preview(b.querySelector('.lb-fpv') as HTMLCanvasElement, true);
-        pv.set(f.look.char, f.color, f.look.chute, false, f.look.outfit ?? 'none');
-        pv.start();
-        this.friendPv[i] = pv;
-      }
-    });
+    const box = this.menu.querySelector('.lx-party') as HTMLElement;
+    box.innerHTML = `<span class="lx-chip me">Du</span>` + this.party.map((f, i) => `<span class="lx-chip"><i style="background:#${f.color.toString(16).padStart(6, '0')}"></i>${f.name}<button data-rm="${i}" aria-label="Entfernen">×</button></span>`).join('')
+      + (this.party.length < 3 ? `<button class="lx-chip lx-inv">+ Einladen</button>` : '');
+    this.lobbyPv?.setFriends(this.party.map((f) => ({ kind: f.look.char, color: f.color, outfit: f.look.outfit })));
     const n = this.party.length;
     const allowed: Settings['mode'][] = n === 0 ? ['solo', 'duo', 'squad'] : n === 1 ? ['duo'] : ['squad'];
     if (!allowed.includes(this.settings.mode)) { this.settings.mode = allowed[0]; saveSettings(this.settings); }
@@ -571,7 +547,7 @@ export class Hud {
 
   private openLocker() {
     this.menu.classList.add('hidden');
-    this.lobbyPv?.stop(); this.friendPv.forEach((p) => p?.stop());
+    this.lobbyPv?.stop();
     this.lockerUi.open();
   }
 
@@ -579,7 +555,7 @@ export class Hud {
     this.lockerUi.close();
     this.menu.classList.remove('hidden');
     this.renderProfile();
-    this.lobbyPv?.start(); this.friendPv.forEach((p) => p?.start());
+    this.lobbyPv?.start();
   }
 
   private renderMode() {
@@ -648,7 +624,7 @@ export class Hud {
     this.hideWin();
     this.game = game;
     this.wIconKey = '';
-    this.lobbyPv?.stop(); this.friendPv.forEach((p) => p?.stop());
+    this.lobbyPv?.stop();
     this.paused = false;
     this.menu.classList.add('hidden');
     this.over.classList.add('hidden');
