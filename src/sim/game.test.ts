@@ -446,7 +446,8 @@ describe('Raketenwerfer', () => {
     const { g, p } = groundGame();
     const bot = g.fighters.find((f) => !f.isPlayer)!;
     bot.alive = true; bot.phase = 'ground'; bot.weapon = weaponOf('rifle', 3); bot.mag = 25;
-    bot.x = p.x + 200; bot.y = p.y; bot.aim = 0; // schaut vom Spieler weg
+    bot.style = 'aggro'; bot.persona = 'normal';
+    bot.x = p.x + 150; bot.y = p.y; bot.aim = 0; // schaut vom Spieler weg
     const ft = (g as any).findTarget.bind(g);
     expect(ft(bot, g.time)).toBe(p);
     expect(g.sees(bot, { x: bot.x + 600, y: bot.y }, g.time)).toBe(false);
